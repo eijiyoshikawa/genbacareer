@@ -30,6 +30,7 @@ const STATUS_LABEL: Record<string, { label: string; classes: string }> = {
   offered: { label: "内定", classes: "bg-emerald-100 text-emerald-800" },
   hired: { label: "採用", classes: "bg-green-200 text-green-900" },
   rejected: { label: "不採用", classes: "bg-gray-200 text-gray-700" },
+  withdrawn: { label: "応募取り消し", classes: "bg-gray-200 text-gray-600" },
 }
 
 export default async function ApplicationDetailPage({

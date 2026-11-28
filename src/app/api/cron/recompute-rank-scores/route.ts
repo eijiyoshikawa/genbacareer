@@ -44,6 +44,9 @@ export async function GET(request: Request) {
     OR: [
       { publishedAt: { gte: publishedSince } },
       { expiresAt: { lte: expiresBefore } },
+      // 企業が出した求人は件数が少なく、公開から 14 日を過ぎると他に再計算の機会が
+      // 無い (編集しても点数が変わらず、新着・更新の加点も減衰しない) ので毎回含める。
+      { source: "direct" },
     ],
   }
 

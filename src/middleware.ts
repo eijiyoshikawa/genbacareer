@@ -174,13 +174,17 @@ export function middleware(request: NextRequest) {
     pathname.startsWith("/api/webhooks") ||
     pathname.startsWith("/api/cron") ||
     pathname.startsWith("/api/health") ||
-    pathname.startsWith("/api/auth") ||
-    // 求人アグリゲータ / RSS リーダーは Java・python・okhttp 等の UA で取得する。
-    // 公開前提の XML フィードを 403 にすると外部配信が止まるため除外する。
+    pathname.startsWith("/api/auth")
+  // 求人アグリゲータ / RSS リーダーは Java・python・okhttp 等の UA で取得する。
+  // 公開前提の XML フィードを 403 にすると外部配信が止まるため UA 判定からは除外する。
+  // ただしレート制限は掛ける: 最大 5,000 件を本文ごと読む一番重い経路で、
+  // クエリ文字列を変えれば CDN キャッシュも素通りできるため、無制限だと連打で
+  // DB 接続を占有できた (上限は 10 秒あたり数百回で、正規の取得には影響しない)。
+  const isFeed =
     pathname === "/jobs.xml" ||
     pathname.startsWith("/feed/") ||
     pathname.endsWith("/rss.xml")
-  if (!isExempt && isBlockedUA(ua)) {
+  if (!isExempt && !isFeed && isBlockedUA(ua)) {
     return new NextResponse("Forbidden", {
       status: 403,
       headers: {

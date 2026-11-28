@@ -46,6 +46,9 @@ export async function backfillDedupeKeys(limit = 100): Promise<number> {
     where: {
       status: "active",
       dedupeKey: null,
+      // 重複の統合は HW 取り込み求人だけが対象。企業が自分で出した求人は、同じ
+      // 職種名・同じ県でも勤務地や雇用形態が違う別の募集でありうる。
+      source: "hellowork",
     },
     select: {
       id: true,
@@ -88,7 +91,7 @@ export async function mergeDuplicates(maxGroups = 50): Promise<{
   >(
     `SELECT "dedupe_key", COUNT(*)::bigint AS cnt
      FROM "jobs"
-     WHERE status = 'active' AND "dedupe_key" IS NOT NULL
+     WHERE status = 'active' AND "dedupe_key" IS NOT NULL AND source = 'hellowork'
      GROUP BY "dedupe_key"
      HAVING COUNT(*) > 1
      LIMIT $1`,
@@ -99,7 +102,7 @@ export async function mergeDuplicates(maxGroups = 50): Promise<{
   for (const g of groups) {
     const jobs = await prisma.job
       .findMany({
-        where: { status: "active", dedupeKey: g.dedupe_key },
+        where: { status: "active", dedupeKey: g.dedupe_key, source: "hellowork" },
         orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
         select: { id: true },
       })

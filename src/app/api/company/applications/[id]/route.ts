@@ -9,6 +9,7 @@ import { ensureSchema } from "@/lib/ensure-schema"
 import { sendApplicationStatusEmail } from "@/lib/application-notifications"
 import { notifyApplicationStatusChange } from "@/lib/notifications"
 import { syncApplicationToCalendar } from "@/lib/application-calendar-sync"
+import { parsePrefs } from "@/lib/notification-prefs"
 import { VALID_STATUS_TRANSITIONS, buildOfferSalarySnapshotData } from "@/lib/application-status"
 
 // 既存互換: { status } 単体更新
@@ -90,7 +91,7 @@ export async function PUT(
       status: true,
       statusHistory: true,
       hiredAt: true,
-      user: { select: { email: true, name: true, status: true } },
+      user: { select: { email: true, name: true, status: true, notificationPrefs: true } },
       job: { select: { title: true } },
       company: { select: { name: true } },
     },
@@ -198,7 +199,11 @@ export async function PUT(
   // 送信が落ちる / 次のリクエストまで遅延することがある (一括変更は after() 済み)。
   const notifyUser = {
     id: application.userId,
-    email: application.user.email,
+    // 通知設定で「メール」を OFF にしている人にはメールを送らない
+    // (設定画面は「応募ステータス変更をメールで受け取る」と案内している。サイト内通知は残す)
+    email: parsePrefs(application.user.notificationPrefs).emailEnabled
+      ? application.user.email
+      : null,
     name: application.user.name ?? null,
   }
   const jobTitle = application.job.title

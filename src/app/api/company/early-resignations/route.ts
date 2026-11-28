@@ -96,8 +96,11 @@ export async function POST(request: Request) {
     return Response.json({ error: "退職日の形式が不正です" }, { status: 400 })
   }
   // 未来日の退職は申請不可 (採用直後に翌日付で申請すると、退職の事実が無いまま
-  // 80% の戻入申請が作れてしまう)。タイムゾーン差を見て 1 日の猶予を持たせる。
-  if (resignedAt.getTime() > Date.now() + 24 * 60 * 60 * 1000) {
+  // 80% の戻入申請が作れてしまう)。日本時間の暦日で比べる (以前は 24 時間の猶予が
+  // あり、JST 9 時以降は翌日の日付がそのまま通っていた)。
+  const jstDay = (d: Date) =>
+    d.toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" })
+  if (jstDay(resignedAt) > jstDay(new Date())) {
     return Response.json(
       { error: "退職日に未来の日付は指定できません" },
       { status: 400 },

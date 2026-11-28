@@ -15,6 +15,7 @@ import {
   Mail,
 } from "lucide-react"
 import { Suspense } from "react"
+import { after } from "next/server"
 import type { Metadata } from "next"
 import { getRecommendedJobs } from "@/lib/job-recommendations"
 import { JobCard } from "@/components/jobs/job-card"
@@ -43,7 +44,10 @@ export default async function MyPage({
   if (!isValidUuid(session.user.id)) redirect("/admin")
 
   // ポイント制度: その日最初のマイページ訪問でログインボーナス（1 日 1 回・冪等）。
-  void awardDailyLoginBonus(session.user.id).catch(() => {})
+  // after() で応答後に実行する (void の投げっぱなしだと、Vercel では応答と同時に
+  // 関数が凍結され、行ロックを取ったトランザクションが途中で止まることがある)。
+  const bonusUserId = session.user.id
+  after(() => awardDailyLoginBonus(bonusUserId).catch(() => {}))
 
   const linkStatus = (await searchParams)?.line_link
 

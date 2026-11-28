@@ -51,7 +51,13 @@ export async function GET(request: Request) {
   const dataIdParam = url.searchParams.get("dataId")
   const pageParam = url.searchParams.get("page")
   const pagesParam = url.searchParams.get("pages")
-  const closeOrphans = url.searchParams.get("closeOrphans") === "true"
+  // closeOrphans は「今回のバッチに無い HW 求人をすべて掲載終了にする」操作。
+  // この cron は 1 回に最大 5 ページしか取らないので、有効にすると掲載中の HW 求人の
+  // ほぼ全部が閉じる。クエリで指定されても受け付けない。
+  const closeOrphans = false
+  if (url.searchParams.get("closeOrphans") === "true") {
+    console.warn("[cron/hellowork-import] closeOrphans=true は無視しました (部分取り込みのため)")
+  }
 
   const pagesPerRun = clampInt(pagesParam, DEFAULT_PAGES_PER_RUN, 1, 5)
 

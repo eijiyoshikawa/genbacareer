@@ -66,7 +66,7 @@ export async function POST(request: NextRequest) {
   const escapedSubject = escapeHtml(subject)
 
   try {
-    await sendEmail({
+    const result = await sendEmail({
       to: CONTACT_TO,
       subject: `[ゲンバキャリア お問い合わせ] ${subject}`,
       html: `
@@ -95,6 +95,11 @@ export async function POST(request: NextRequest) {
         </div>
       `,
     })
+    // sendEmail は SMTP 未設定などで送れなかったとき、例外ではなく success:false を返す。
+    // これを見ないと、届いていない問い合わせに「受け付けました」と答えてしまう。
+    if (!result.success) {
+      throw new Error("mail not sent (SMTP unavailable)")
+    }
   } catch (error) {
     console.error("[contact] Failed to send email:", error)
     return Response.json(

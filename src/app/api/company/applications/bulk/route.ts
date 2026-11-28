@@ -22,6 +22,7 @@ import { getSuspendedCompanyError } from "@/lib/company-auth"
 import { z } from "zod"
 import { sendApplicationStatusEmail } from "@/lib/application-notifications"
 import { notifyApplicationStatusChange } from "@/lib/notifications"
+import { parsePrefs } from "@/lib/notification-prefs"
 import { VALID_STATUS_TRANSITIONS, buildOfferSalarySnapshotData } from "@/lib/application-status"
 
 const ALLOWED_STATUSES = [
@@ -90,7 +91,7 @@ export async function POST(request: Request) {
       status: true,
       statusHistory: true,
       hiredAt: true,
-      user: { select: { email: true, name: true, status: true } },
+      user: { select: { email: true, name: true, status: true, notificationPrefs: true } },
       job: { select: { title: true } },
       company: { select: { name: true } },
     },
@@ -151,7 +152,10 @@ export async function POST(request: Request) {
       toNotify.push({
         userId: application.userId,
         applicationId: application.id,
-        email: application.user.email,
+        // 通知設定で「メール」を OFF にしている人にはメールを送らない (単体更新と同じ)
+        email: parsePrefs(application.user.notificationPrefs).emailEnabled
+          ? application.user.email
+          : null,
         name: application.user.name ?? null,
         jobTitle: application.job.title,
         companyName: application.company?.name ?? "—",

@@ -15,6 +15,7 @@
 
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
+import { logAudit } from "@/lib/audit-log"
 import { deleteFileByUrl } from "@/lib/storage"
 import { deleteCompanyImage, extractPathFromUrl } from "@/lib/storage-images"
 import {
@@ -168,6 +169,22 @@ export async function POST(request: Request) {
       ]
     )
   }
+  // 退会理由を記録する (フォームで「サービス改善に使わせていただきます」と案内して
+  // いるのに、受け取るだけでどこにも保存していなかった)。本人を特定する情報は
+  // 匿名化後の ID だけ。
+  const reason = parsed.data.reason?.trim()
+  cleanups.push([
+    "auditLog",
+    () =>
+      logAudit({
+        actorType: "user",
+        actorId: userId,
+        resourceType: "user",
+        resourceId: userId,
+        action: "account_deleted",
+        summary: reason ? `退会理由: ${reason}`.slice(0, 500) : "退会 (理由の記入なし)",
+      }),
+  ])
   for (const [label, run] of cleanups) {
     await run().catch((e) => {
       console.error(`[delete-account] cleanup failed (${label}):`, e)

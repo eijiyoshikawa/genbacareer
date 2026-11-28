@@ -44,6 +44,16 @@ export async function saveCorporateNumber(
   const companyId = (session.user as { companyId?: string }).companyId
   if (!companyId) return { ok: false, error: "企業情報が見つかりません" }
 
+  // 審査前・否認・利用停止の企業には登録させない (自己登録しただけのアカウントが
+  // 他社の法人番号を先に押さえると、本来の企業が「登録済み」で弾かれる)
+  const own = await prisma.company.findUnique({
+    where: { id: companyId },
+    select: { status: true },
+  })
+  if (own?.status !== "approved") {
+    return { ok: false, error: "企業アカウントの審査完了後にご利用いただけます" }
+  }
+
   const parsed = Input.safeParse({
     corporateNumber: formData.get("corporateNumber"),
   })

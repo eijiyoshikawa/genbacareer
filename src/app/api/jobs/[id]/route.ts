@@ -74,11 +74,9 @@ export async function GET(
     return Response.json({ error: "求人が見つかりません" }, { status: 404 })
   }
 
-  // 閲覧数をインクリメント（非同期、レスポンスをブロックしない）
-  // 生 SQL で加算する: prisma.job.update だと @updatedAt も更新され、閲覧のたびに
-    // サイトマップの lastmod や「最終同期」表示が実際の更新と無関係に動いてしまう。
-    prisma.$executeRaw`UPDATE jobs SET view_count = view_count + 1 WHERE id = ${id}::uuid`
-      .catch(() => {})
+  // 閲覧数はここでは加算しない。GET は bot 判定も重複排除も無く、叩くだけで
+  // view_count (おすすめ順・人気順の材料) を水増しできた。人の閲覧は
+  // POST /api/jobs/[id]/view (beacon) だけが記録する。
 
   return Response.json(job)
 }

@@ -30,6 +30,8 @@ import { GUEST_CACHE_SECONDS, GUEST_LIMIT } from "@/lib/guest-job-access"
 import { cachedQuery } from "@/lib/cached-query"
 import { logSearch } from "@/lib/search-log"
 import { trackEvent } from "@/lib/track"
+import { isLikelyBot } from "@/lib/tracking"
+import { headers } from "next/headers"
 import type { Metadata } from "next"
 
 type Props = {
@@ -178,10 +180,26 @@ export default async function JobsPage({ searchParams }: Props) {
       : undefined
 
   // こだわり条件（複数選択・カンマ区切り）。許可リスト(label)のみ採用。
-  const conditionList = (params.conditions ?? "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter((s) => CONDITION_OPTIONS.includes(s))
+  // 保存した検索条件のリンク (/jobs?tags=…) はタグの表記で届く。こだわり条件の
+  // ラベルへ戻して同じ絞り込みにする (以前は tags を読まず、絞り込みなしで表示していた)。
+  const savedTags = new Set(
+    (params.tags ?? "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+  )
+  const conditionsFromTags = CONDITION_DEFS.filter((c) =>
+    c.tags.some((t) => savedTags.has(t))
+  ).map((c) => c.label)
+  const conditionList = Array.from(
+    new Set([
+      ...(params.conditions ?? "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter((s) => CONDITION_OPTIONS.includes(s)),
+      ...conditionsFromTags,
+    ])
+  )
   // 表記ゆれを吸収したタグ候補に展開（hasSome で OR 一致）
   const conditionTagVariants = Array.from(
     new Set(conditionList.flatMap((l) => CONDITION_TAGMAP.get(l) ?? [l]))
@@ -368,7 +386,8 @@ export default async function JobsPage({ searchParams }: Props) {
     salaryMinYen,
     salaryMaxYen,
     snsFilter ?? "",
-    conditionList,
+    // 並び順・重複だけが違う指定 (A,B / B,A / A,A) を同じキーにまとめる
+    Array.from(new Set(conditionList)).sort(),
     dateWithinDays,
     params.q ?? "",
     sort,
@@ -401,8 +420,12 @@ export default async function JobsPage({ searchParams }: Props) {
 
   const totalPages = Math.ceil(total / limit)
 
+  // 検索ログは人の検索だけ記録する。クローラーの巡回でも 1 表示ごとに 1〜2 件の
+  // INSERT が走り、キャッシュで読み取りが 0 本でも接続を使っていた。
+  const isBot = isLikelyBot((await headers()).get("user-agent"))
+
   // C3: 検索クエリと結果件数をログに記録 (fire-and-forget)
-  logSearch({
+  if (!isBot) logSearch({
     query: params.q,
     prefecture: params.prefecture,
     category: params.category,
@@ -410,7 +433,7 @@ export default async function JobsPage({ searchParams }: Props) {
   })
 
   // 13.4 独自イベントトラッキング（同じデータを AnalyticsEvent にも記録）
-  void trackEvent({
+  if (!isBot) void trackEvent({
     name: "search",
     payload: {
       query: params.q ?? null,

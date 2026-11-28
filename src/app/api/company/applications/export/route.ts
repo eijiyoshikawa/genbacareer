@@ -36,6 +36,7 @@ const STATUS_LABEL: Record<string, string> = {
   offered: "内定",
   hired: "採用",
   rejected: "不採用",
+  withdrawn: "応募取り消し",
 }
 
 const HEADERS = [
@@ -133,7 +134,13 @@ export async function GET(request: NextRequest) {
         a.user.phone ?? "",
         a.user.prefecture ?? "",
         STATUS_LABEL[a.status] ?? a.status,
-        a.interviewAt ? a.interviewAt.toISOString() : "",
+        a.interviewAt
+          ? a.interviewAt.toLocaleString("sv-SE", {
+              timeZone: "Asia/Tokyo",
+              dateStyle: "short",
+              timeStyle: "short",
+            })
+          : "",
         a.interviewVenue ?? "",
         a.message ?? "",
         a.internalNotes ?? "",

@@ -109,9 +109,8 @@ curl -X POST "https://www.genbacareer.jp/api/cron/hellowork-import?dataId=M100&p
 curl -X POST "https://www.genbacareer.jp/api/cron/hellowork-import?pages=1" \
   -H "Authorization: Bearer $CRON_SECRET"
 
-# closeOrphans を有効化（fullSweep 用。ローテーション中は使わない）
-curl -X POST "https://www.genbacareer.jp/api/cron/hellowork-import?closeOrphans=true" \
-  -H "Authorization: Bearer $CRON_SECRET"
+# closeOrphans はこの cron では使えない（1 回に最大 5 ページの部分取り込みのため、
+# 指定しても無視される。有効にすると掲載中の HW 求人がほぼ全件閉じてしまう）
 ```
 
 ## 取り込みデータ仕様

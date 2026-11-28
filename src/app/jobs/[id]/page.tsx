@@ -1,3 +1,4 @@
+import { cache } from "react"
 import { prisma, withDbRetry } from "@/lib/db"
 import { notFound, redirect, permanentRedirect } from "next/navigation"
 import { headers } from "next/headers"
@@ -55,70 +56,11 @@ type Props = {
   searchParams?: Promise<Record<string, string | undefined>>
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const { id } = await params
-  if (!isValidUuid(id)) return { title: "求人が見つかりません" }
-  // metadata の取得失敗でページ全体を落とさない (本体側で改めて取得・判定する)
-  const job = await withDbRetry(() =>
-    prisma.job.findUnique({
-      where: { id },
-      select: {
-        title: true,
-        prefecture: true,
-        category: true,
-        status: true,
-        dedupedTo: true,
-      },
-    })
-  ).catch(() => undefined)
-  if (job === undefined) return { title: "求人詳細" }
-  if (!job) return { title: "求人が見つかりません" }
-
-  // 重複求人: canonical を正規ページに向ける（ページ本体で 301 リダイレクトもする）
-  if (job.dedupedTo) {
-    return {
-      title: job.title,
-      alternates: { canonical: `/jobs/${job.dedupedTo}` },
-      robots: { index: false, follow: true },
-    }
-  }
-
-  // 終了求人: インデックス対象から外す（既存ブックマーク用に表示はする）
-  if (job.status === "closed") {
-    return {
-      title: `${job.title}（募集終了）`,
-      description: `${job.prefecture}の${job.title}の求人は現在募集を終了しています。`,
-      alternates: { canonical: `/jobs/${id}` },
-      robots: { index: false, follow: true },
-    }
-  }
-
-  // 下書きなど掲載中以外はインデックスさせない
-  if (job.status !== "active") {
-    return { title: job.title, robots: { index: false, follow: false } }
-  }
-
-  return {
-    title: job.title,
-    description: `${job.prefecture}の${job.title}の求人詳細。ゲンバキャリアで建設業界の最新求人をチェック。`,
-    alternates: { canonical: `/jobs/${id}` },
-  }
-}
-
-export default async function JobDetailPage({ params, searchParams }: Props) {
-  const { id } = await params
-  // 不正な UUID（メールアドレス等を ID 部分に放り込んだスクレイパー対策）。
-  // Prisma に渡す前に弾いて 404 を返す。
-  if (!isValidUuid(id)) notFound()
-  const sp = (await searchParams) ?? {}
-  const previewParam = typeof sp.preview === "string" ? sp.preview : ""
-  // 閲覧記録はクライアント beacon (<JobViewBeacon />) 経由で行う。
-  // SSR 中に DB 書き込みを行わないことで、TTFB と将来の ISR 化を可能にする。
-
-  // 詳細ページで実際に使うカラムだけを select する。
-  // rawData (Hellowork 由来の Json 丸ごと格納) や dedupeKey 等は不要なので含めない。
-  // viewCount は別途 increment で update するだけなので select 不要。
-  const job = await withDbRetry(() => prisma.job.findUnique({
+// generateMetadata とページ本体が同じ求人を別々に引いていたため、1 回の表示で DB 接続を
+// 2 本使っていた (もっともクロールされる経路で、接続枯渇の一因)。React の cache() で
+// 同一リクエスト内の取得を 1 本にまとめる。
+const loadJobDetail = cache((id: string) =>
+  withDbRetry(() => prisma.job.findUnique({
     where: { id },
     select: {
       id: true,
@@ -198,6 +140,61 @@ export default async function JobDetailPage({ params, searchParams }: Props) {
       },
     },
   }))
+)
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { id } = await params
+  if (!isValidUuid(id)) return { title: "求人が見つかりません" }
+  // metadata の取得失敗でページ全体を落とさない (本体側で改めて取得・判定する)
+  const job = await loadJobDetail(id).catch(() => undefined)
+  if (job === undefined) return { title: "求人詳細" }
+  if (!job) return { title: "求人が見つかりません" }
+
+  // 重複求人: canonical を正規ページに向ける（ページ本体で 301 リダイレクトもする）
+  if (job.dedupedTo) {
+    return {
+      title: job.title,
+      alternates: { canonical: `/jobs/${job.dedupedTo}` },
+      robots: { index: false, follow: true },
+    }
+  }
+
+  // 終了求人: インデックス対象から外す（既存ブックマーク用に表示はする）
+  if (job.status === "closed") {
+    return {
+      title: `${job.title}（募集終了）`,
+      description: `${job.prefecture}の${job.title}の求人は現在募集を終了しています。`,
+      alternates: { canonical: `/jobs/${id}` },
+      robots: { index: false, follow: true },
+    }
+  }
+
+  // 下書きなど掲載中以外はインデックスさせない
+  if (job.status !== "active") {
+    return { title: job.title, robots: { index: false, follow: false } }
+  }
+
+  return {
+    title: job.title,
+    description: `${job.prefecture}の${job.title}の求人詳細。ゲンバキャリアで建設業界の最新求人をチェック。`,
+    alternates: { canonical: `/jobs/${id}` },
+  }
+}
+
+export default async function JobDetailPage({ params, searchParams }: Props) {
+  const { id } = await params
+  // 不正な UUID（メールアドレス等を ID 部分に放り込んだスクレイパー対策）。
+  // Prisma に渡す前に弾いて 404 を返す。
+  if (!isValidUuid(id)) notFound()
+  const sp = (await searchParams) ?? {}
+  const previewParam = typeof sp.preview === "string" ? sp.preview : ""
+  // 閲覧記録はクライアント beacon (<JobViewBeacon />) 経由で行う。
+  // SSR 中に DB 書き込みを行わないことで、TTFB と将来の ISR 化を可能にする。
+
+  // 詳細ページで実際に使うカラムだけを select する。
+  // rawData (Hellowork 由来の Json 丸ごと格納) や dedupeKey 等は不要なので含めない。
+  // viewCount は別途 increment で update するだけなので select 不要。
+  const job = await loadJobDetail(id)
 
   if (!job) notFound()
 
@@ -233,7 +230,15 @@ export default async function JobDetailPage({ params, searchParams }: Props) {
     if (!isCrawlerUserAgent(ua)) {
       const allowedIds = await getGuestAccessibleJobIds()
       if (!allowedIds.includes(id)) {
-        redirect(`/login?callbackUrl=${encodeURIComponent(`/jobs/${id}`)}`)
+        // utm_* は残して戻す (求人フィード経由の流入元がログインを挟むと消えていた)
+        const utm = new URLSearchParams()
+        for (const [k, v] of Object.entries(sp)) {
+          if (k.startsWith("utm_") && typeof v === "string" && v.length <= 100) {
+            utm.set(k, v)
+          }
+        }
+        const back = utm.size > 0 ? `/jobs/${id}?${utm.toString()}` : `/jobs/${id}`
+        redirect(`/login?callbackUrl=${encodeURIComponent(back)}`)
       }
     }
   }

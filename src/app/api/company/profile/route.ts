@@ -34,7 +34,9 @@ const profileSchema = z.object({
     .array(
       z.object({
         name: z.string().min(1).max(60),
-        url: z.string().url().max(500),
+        // 表示側 (parseSchedulingUrls) は https だけを採用する。http を受け付けると
+        // 「保存できたのに応募者には出ない」状態になる。
+        url: z.string().url().max(500).regex(/^https:\/\//i),
         primary: z.boolean().optional(),
       })
     )

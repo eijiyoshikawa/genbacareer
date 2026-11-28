@@ -42,6 +42,7 @@ const STATUS_JA: Record<string, string> = {
   offered: "内定",
   hired: "採用",
   rejected: "不採用",
+  withdrawn: "応募取り消し",
 }
 
 // HRMOS Talent 互換のカラムキー（部分的、典型的なフィールドのみ）
@@ -182,7 +183,14 @@ export async function GET(request: NextRequest) {
       // 応募日は日本時間の日付で出す (UTC だと 0〜9 時の応募が前日扱いになる)
       a.createdAt.toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" }),
       STATUS_JA[a.status] ?? a.status,
-      a.interviewAt ? a.interviewAt.toISOString() : "",
+      // 面接日時も日本時間で出す (UTC の ISO 文字列だと 14:00 の面接が 05:00 に見える)
+      a.interviewAt
+        ? a.interviewAt.toLocaleString("sv-SE", {
+            timeZone: "Asia/Tokyo",
+            dateStyle: "short",
+            timeStyle: "short",
+          })
+        : "",
       a.interviewVenue ?? "",
       a.internalNotes ?? "",
     ]

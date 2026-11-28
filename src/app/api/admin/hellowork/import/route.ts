@@ -125,6 +125,19 @@ export async function POST(request: NextRequest) {
 
   const { dryRun, closeOrphans, maxJobs } = validation.data
 
+  // closeOrphans は「今回取得できなかった HW 求人をすべて掲載終了にする」。件数を
+  // 絞った取得と組み合わせると、取得しなかっただけの求人まで閉じてしまうので拒否する。
+  if (closeOrphans && maxJobs !== undefined) {
+    return Response.json(
+      {
+        success: false,
+        error:
+          "closeOrphans は全件取得のときだけ指定できます (maxJobs と同時には使えません)",
+      },
+      { status: 400 }
+    )
+  }
+
   try {
     console.info(
       `[admin/hellowork/import] バッチ開始: dryRun=${dryRun}, maxJobs=${maxJobs ?? "unlimited"}`
