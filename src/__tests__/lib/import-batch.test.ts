@@ -202,6 +202,48 @@ describe("inferCategory", () => {
     })
   })
 
+  describe("本文だけを根拠に建設外の職種を取り込まない", () => {
+    it("建設と無関係の職種は、勤務先・職場環境の説明に建設語があっても対象外", () => {
+      expect(inferCategory("製造スタッフ", "空調完備の工場です")).toBeNull()
+      expect(inferCategory("看護師", "空調完備")).toBeNull()
+      expect(inferCategory("倉庫内作業", "フォークリフト・クレーン免許歓迎")).toBeNull()
+      expect(inferCategory("一般事務", "建設会社での一般事務")).toBeNull()
+      expect(inferCategory("経理事務", "建築資材メーカー")).toBeNull()
+      expect(inferCategory("清掃スタッフ", "建設現場の清掃")).toBeNull()
+      expect(inferCategory("警備員", "建築現場の警備")).toBeNull()
+      expect(inferCategory("作業スタッフ", "空調完備で快適な職場です")).toBeNull()
+    })
+
+    it("製造業などの複合語はタイトルの広い語に当てない", () => {
+      for (const t of [
+        "機械設計",
+        "電子回路設計",
+        "金型設計",
+        "自動車塗装工",
+        "金属塗装スタッフ",
+        "縫製仕上げ",
+        "クリーニング仕上げ",
+        "ライフスタイルアドバイザー",
+        "食肉解体作業",
+        "自動車解体",
+        "天井クレーン運転（工場内）",
+        "ハーネス配線",
+      ]) {
+        expect(inferCategory(t, null), t).toBeNull()
+      }
+    })
+
+    it("建設の職種は引き続き取り込む", () => {
+      expect(inferCategory("作業員", "空調設備の据付工事を担当")).toBe("electrical")
+      expect(inferCategory("現場スタッフ", "空調完備。外壁塗装の仕事です")).toBe("interior")
+      expect(inferCategory("タイル工", null)).toBe("interior")
+      expect(inferCategory("建築塗装工", null)).toBe("interior")
+      expect(inferCategory("建設事務", null)).toBe("construction")
+      expect(inferCategory("移動式クレーンオペレーター", null)).toBe("driver")
+      expect(inferCategory("意匠設計", null)).toBe("survey")
+    })
+  })
+
   describe("precision: fixes false positives without over-blocking", () => {
     // 「衛生」単独の誤マッチ（歯科・口腔・食品）を除去しつつ建設の衛生設備は維持
     it("does not classify 歯科/口腔 jobs as electrical via 衛生", () => {

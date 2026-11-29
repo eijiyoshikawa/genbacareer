@@ -30,7 +30,8 @@ export function extractUtmFromUrl(url: string | URL): UtmParams {
  * よくある検索エンジン bot / クローラを除外。
  * 完全ではないが、Google / Bing / Baidu / Yahoo / Yandex / 主要 SEO ツール を排除する。
  */
-const BOT_UA = /bot|crawler|spider|crawling|slurp|bingpreview|preview|fetcher|monitor|axios|curl|wget|python-requests|headlesschrome/i
+// warmup: 自サイトの /api/cron/warmup (5 分おき)。人の検索・閲覧として記録しない。
+const BOT_UA = /bot|warmup|crawler|spider|crawling|slurp|bingpreview|preview|fetcher|monitor|axios|curl|wget|python-requests|headlesschrome/i
 
 export function isLikelyBot(userAgent: string | null | undefined): boolean {
   if (!userAgent) return true

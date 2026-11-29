@@ -584,6 +584,11 @@ export function inferCategory(
     return constructionDriver ? "driver" : null
   }
 
+  // 製造業・その他の職種で、下のタイトル用パターンの広い語 (設計 / 塗装 / 仕上げ / 解体 /
+  // クレーン / 配線) に当たってしまうもの。タイトルが職種そのものなので、建設では
+  // 使わない複合語だけを対象外にする (機械設計→測量設計、自動車塗装→内装 等の誤分類)。
+  if (NON_CONSTRUCTION_TITLE_PATTERN.test(titleLower)) return null
+
   const patterns: Array<{ category: CategoryValue; pattern: RegExp }> = [
     { category: "civil", pattern: /土木|舗装|道路|河川|橋梁|トンネル|造成/ },
     {
@@ -594,7 +599,8 @@ export function inferCategory(
     },
     {
       category: "interior",
-      pattern: /内装|仕上げ|塗装|防水|クロス|タイル|左官/,
+      // 「ライフスタイルアドバイザー」等の「スタイル」はタイルではない。
+      pattern: /内装|仕上げ|塗装|防水|クロス|(?<!ス)タイル|左官/,
     },
     { category: "demolition", pattern: /解体|産廃|アスベスト|スクラップ/ },
     {
@@ -624,12 +630,27 @@ export function inferCategory(
   //      「ライフスタイルに合わせて」→ タイル / 「基礎から丁寧に教えます」→ 基礎 /
   //      「人生設計」「自動車部品の設計」→ 設計 / 「道路沿いの工場」→ 道路
   //    そのため本文には、建設の文脈でしか使われない語・複合語だけを当てる。
+  //    また、タイトルが建設と無関係の職種 (事務・清掃・警備・製造・倉庫 等) の場合、
+  //    本文の「建設会社での一般事務」「建築現場の警備」「空調完備の工場」といった
+  //    勤務先・職場環境の説明だけで建設職種として取り込まない。
+  if (NON_CONSTRUCTION_OCCUPATION_TITLE_PATTERN.test(titleLower)) return null
   for (const { category, pattern } of DESCRIPTION_PATTERNS) {
     if (pattern.test(text)) return category
   }
 
   return null
 }
+
+/** タイトルに含まれていれば建設職種ではないと判断できる複合語 (製造業等)。 */
+const NON_CONSTRUCTION_TITLE_PATTERN =
+  /機械設計|回路設計|金型設計|基板設計|自動車塗装|金属塗装|縫製|クリーニング|食肉|自動車解体|天井クレーン|ハーネス/
+
+/**
+ * タイトルに建設系の語が 1 つも無く (タイトル判定を通らなかった後でのみ使う)、
+ * 職種が建設以外だとわかる語。本文だけを根拠にした取り込みを止める。
+ */
+const NON_CONSTRUCTION_OCCUPATION_TITLE_PATTERN =
+  /事務|経理|総務|受付|清掃|警備|看護|介護|保育|調理|販売|接客|製造|倉庫|検品|梱包|仕分/
 
 /**
  * 本文 (説明文) 用のカテゴリ判定パターン。タイトル用と同じ並びだが、一般的な文章にも
@@ -642,8 +663,9 @@ const DESCRIPTION_PATTERNS: Array<{ category: CategoryValue; pattern: RegExp }> 
     pattern: /土木|舗装|道路工事|道路整備|道路維持|道路補修|河川|橋梁|トンネル|造成/,
   },
   {
+    // 「空調完備」「空調服支給」は職場環境・支給品の説明で、職種を表さない。
     category: "electrical",
-    pattern: /電気工事|設備工事|空調|衛生設備|給排水|配管|配線|消防/,
+    pattern: /電気工事|設備工事|空調(?!完備|服|あり|有り|の効いた|が効いた)|衛生設備|給排水|配管|配線|消防/,
   },
   {
     category: "interior",

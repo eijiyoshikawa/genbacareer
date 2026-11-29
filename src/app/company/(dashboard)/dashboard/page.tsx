@@ -1,3 +1,4 @@
+import { isCompanySuspendedForPage } from "@/lib/company-auth"
 import { Suspense } from "react"
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
@@ -42,6 +43,8 @@ export default async function CompanyDashboard({
 
   const companyId = (session.user as { companyId?: string }).companyId
   if (!companyId) redirect("/login")
+  // 利用停止中の企業には何も描画しない (案内は layout が表示する)
+  if (await isCompanySuspendedForPage(companyId)) return null
 
   const params = await searchParams
   const range: RangeKey = isRangeKey(params.range) ? params.range : "30d"

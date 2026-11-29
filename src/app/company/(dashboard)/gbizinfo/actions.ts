@@ -83,14 +83,24 @@ export async function saveCorporateNumber(
     snapshot = await fetchSnapshot(corporateNumber)
   }
 
+  // 番号を変えたのに新しい情報を取得できなかった場合、前の法人の情報 (建設業許可の
+  // バッジ・資本金など) を残さない。以前は番号だけ変わり、別法人の許可情報が
+  // 公開ページに表示され続けた。
+  const current = await prisma.company.findUnique({
+    where: { id: companyId },
+    select: { corporateNumber: true },
+  })
+  const numberChanged = current?.corporateNumber !== corporateNumber
+
   await prisma.company.update({
     where: { id: companyId },
     data: {
       corporateNumber,
-      ...(snapshot && {
-        gbizData: snapshot as unknown as object,
-        gbizSyncedAt: new Date(),
-      }),
+      ...(snapshot
+        ? { gbizData: snapshot as unknown as object, gbizSyncedAt: new Date() }
+        : numberChanged
+          ? { gbizData: Prisma.DbNull, gbizSyncedAt: null }
+          : {}),
     },
   })
 

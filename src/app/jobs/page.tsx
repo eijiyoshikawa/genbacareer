@@ -331,12 +331,18 @@ export default async function JobsPage({ searchParams }: Props) {
       if (result) {
         if (result.ids.length > 0) {
           fuzzyIds = result.ids
+          fuzzyTotal = result.total
         } else if (result.total > 0) {
           // 範囲外のページ (ヒットはあるがこのページには無い): ILIKE に
           // フォールバックすると別の並び順の結果が出てしまうので空で返す。
           return { jobs: [], total: result.total }
+        } else {
+          // 0 件。あいまい検索は下の ILIKE と同じ条件 (タイトル・本文の部分一致) を
+          // 含むので、ここで 0 件ならフォールバックも必ず 0 件になる。以前は
+          // そのまま進んで本文の ILIKE 全件走査をさらに 2 本 (一覧・件数) 走らせており、
+          // 当たらない語を次々に投げるだけで接続を埋められた。
+          return { jobs: [], total: 0 }
         }
-        fuzzyTotal = result.total
       }
     }
 

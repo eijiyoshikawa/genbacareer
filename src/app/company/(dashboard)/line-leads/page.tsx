@@ -1,3 +1,4 @@
+import { isCompanySuspendedForPage } from "@/lib/company-auth"
 import { redirect } from "next/navigation"
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
@@ -25,6 +26,8 @@ export default async function CompanyLineLeadsPage({ searchParams }: Props) {
   if (role !== "company_admin" && role !== "company_member") redirect("/login")
   const companyId = (session.user as { companyId?: string }).companyId
   if (!companyId) redirect("/login")
+  // 利用停止中の企業には何も描画しない (案内は layout が表示する)
+  if (await isCompanySuspendedForPage(companyId)) return null
 
   const params = await searchParams
   const page = Math.max(1, Number(params.page ?? "1") || 1)

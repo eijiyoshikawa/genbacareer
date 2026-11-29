@@ -1,3 +1,4 @@
+import { isCompanySuspendedForPage } from "@/lib/company-auth"
 /**
  * 12.3 気になる: 企業ダッシュボード「気になられた」一覧。
  *
@@ -25,6 +26,8 @@ export default async function CompanyInterestsPage() {
   if (!session?.user) redirect("/login")
   const companyId = (session.user as { companyId?: string }).companyId
   if (!companyId) redirect("/login")
+  // 利用停止中の企業には何も描画しない (案内は layout が表示する)
+  if (await isCompanySuspendedForPage(companyId)) return null
 
   const interests = await prisma.jobInterest.findMany({
     // この企業をブロックした求職者・退会済みは候補に出さない (候補者一覧と同条件)

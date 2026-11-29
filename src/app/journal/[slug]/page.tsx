@@ -1,3 +1,4 @@
+import { cache } from "react"
 import { notFound } from "next/navigation"
 import Link from "next/link"
 import { buildPublicJobOrderBy } from "@/lib/job-sort"
@@ -11,7 +12,7 @@ import type { Metadata } from "next"
 import { trackEvent } from "@/lib/track"
 import { ShareButtons } from "@/components/journal/share-buttons"
 import { JobCard } from "@/components/jobs/job-card"
-import { CATEGORIES } from "@/lib/categories"
+import { CONSTRUCTION_CATEGORY_VALUES } from "@/lib/categories"
 import {
   generateArticleSchema,
   generateBreadcrumbSchema,
@@ -28,24 +29,19 @@ type Props = {
   params: Promise<{ slug: string }>
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const { slug } = await params
-  const article = await withDbRetry(() =>
+// メタデータと本体で同じ記事を別々に取得しており、1 表示で接続を 2 本使っていた
+// (求人詳細と同じ)。同一リクエスト内では 1 回の取得を共有する。
+const loadArticle = cache((slug: string) =>
+  withDbRetry(() =>
     prisma.article.findFirst({
       where: { slug, ...publishedArticleFilter() },
-      select: {
-        title: true,
-        metaDescription: true,
-        excerpt: true,
-        authorName: true,
-        category: true,
-        tags: true,
-        imageUrl: true,
-        publishedAt: true,
-        updatedAt: true,
-      },
     })
-  ).catch(() => undefined)
+  )
+)
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { slug } = await params
+  const article = await loadArticle(slug).catch(() => undefined)
   if (article === undefined) return { title: "ゲンバキャリア マガジン" }
   if (!article) return { title: "記事が見つかりません" }
 
@@ -93,11 +89,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function ArticlePage({ params }: Props) {
   const { slug } = await params
-  const article = await withDbRetry(() =>
-    prisma.article.findFirst({
-      where: { slug, ...publishedArticleFilter() },
-    })
-  )
+  const article = await loadArticle(slug)
 
   if (!article) notFound()
 
@@ -123,7 +115,10 @@ export default async function ArticlePage({ params }: Props) {
   })
 
   // 関連求人 CTA: subcategory が CATEGORIES.value に該当すればその category の active 求人 3 件
-  const subcategoryIsCategory = CATEGORIES.some((c) => c.value === article.subcategory)
+  // 建設 9 カテゴリのみ (other は対象外)
+  const subcategoryIsCategory = (CONSTRUCTION_CATEGORY_VALUES as readonly string[]).includes(
+    article.subcategory ?? ""
+  )
   const relatedJobs = subcategoryIsCategory
     ? await prisma.job
         .findMany({

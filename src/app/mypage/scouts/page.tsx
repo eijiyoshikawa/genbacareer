@@ -57,7 +57,7 @@ export default async function ScoutsInboxPage() {
     )
   }
 
-  const scouts = await prisma.scoutMessage.findMany({
+  const rawScouts = await prisma.scoutMessage.findMany({
     where: { userId },
     // 新しい順に取る。以前は status の昇順 (declined → expired → read → sent) で
     // 100 件に切っていたため、辞退・期限切れが 100 件たまると未読のスカウトが
@@ -74,6 +74,14 @@ export default async function ScoutsInboxPage() {
       company: { select: { id: true, name: true, logoUrl: true } },
     },
   })
+
+  // 期限の反映は日次 cron なので、期限を過ぎたものは cron 前でも期限切れとして並べる
+  const now = new Date()
+  const scouts = rawScouts.map((s) =>
+    (s.status === "sent" || s.status === "read") && s.expiresAt <= now
+      ? { ...s, status: "expired" }
+      : s
+  )
 
   const active = scouts.filter((s) => s.status === "sent" || s.status === "read")
   const past = scouts.filter((s) => s.status === "expired" || s.status === "declined")

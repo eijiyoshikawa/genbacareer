@@ -4,6 +4,7 @@
  * セッションから companyId を引き、企業の status が "approved" 以外の場合は
  * 求人投稿・スカウト送信などの書き込み操作を拒否する。
  */
+import { cache } from "react"
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { isPlanActive } from "@/lib/plans"
@@ -126,3 +127,23 @@ export async function getPlanExpiredError(
   }
   return null
 }
+
+/**
+ * 企業管理画面の「ページ」用: 運営が利用停止 (rejected) にした企業かどうか。
+ *
+ * 利用停止の案内は layout が children を描画しないことで出しているが、layout は
+ * 境界にならない。画面内のリンク移動 (RSC の部分レンダリング) では layout が
+ * 再実行されず page だけが描画されるため、管理画面を開いたままの利用停止企業は
+ * 応募者・LINE 応募・「気になる」の氏名や連絡先を取得し続けられた。
+ * 個人情報を読む page は、取得の前に必ずこれを確認して何も描画しないこと。
+ */
+export const isCompanySuspendedForPage = cache(
+  async (companyId: string): Promise<boolean> => {
+    const company = await prisma.company.findUnique({
+      where: { id: companyId },
+      select: { status: true },
+    })
+    // 企業が見つからない場合も描画しない
+    return !company || company.status === "rejected"
+  }
+)

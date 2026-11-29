@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { signIn } from "next-auth/react";
+import { getProviders, signIn } from "next-auth/react";
 import Link from "next/link";
 import { Building2, ArrowRight } from "lucide-react";
 import { LineLoginButton } from "@/components/auth/line-login-button";
+import { GoogleLoginButton } from "@/components/auth/google-login-button";
 import { LineInAppNotice } from "@/components/line-inapp-notice";
 import { PasswordInput } from "@/components/auth/password-input";
 
@@ -31,18 +32,28 @@ function safeCallbackUrl(raw: string | null): string {
 }
 
 export default function LoginPage() {
-  const [callbackUrl, setCallbackUrl] = useState("/mypage");
-  useEffect(() => {
-    setCallbackUrl(
-      safeCallbackUrl(
-        new URLSearchParams(window.location.search).get("callbackUrl"),
-      ),
-    );
-  }, []);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [callbackUrl, setCallbackUrl] = useState("/mypage");
+  // Google で登録した人はパスワードを持たないため、ここに Google のボタンが無いと
+  // ログインする手段が無かった (登録画面と同じく、設定されているときだけ表示)
+  const [googleEnabled, setGoogleEnabled] = useState(false);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    setCallbackUrl(safeCallbackUrl(params.get("callbackUrl")));
+    // LINE / Google のログインが拒否されて戻ってきたとき (利用停止など)。
+    // 以前は何も表示されず、ボタンを押しても反応が無いように見えていた。
+    if (params.get("error")) {
+      setError(
+        "ログインできませんでした。時間をおいて再度お試しいただくか、別の方法でログインしてください。",
+      );
+    }
+    getProviders()
+      .then((p) => setGoogleEnabled(Boolean(p?.google)))
+      .catch(() => {});
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -96,6 +107,11 @@ export default function LoginPage() {
 
           {/* === LINE 1 タップログイン (主導線) === */}
           <LineLoginButton label="LINE でログイン" callbackUrl={callbackUrl} fullWidth />
+          {googleEnabled && (
+            <div className="mt-2.5">
+              <GoogleLoginButton label="Google でログイン" callbackUrl={callbackUrl} fullWidth />
+            </div>
+          )}
 
           <div className="my-4 flex items-center gap-2 text-xs text-gray-400">
             <span className="flex-1 border-t border-gray-200" />

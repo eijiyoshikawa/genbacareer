@@ -1,3 +1,4 @@
+import { isCompanySuspendedForPage } from "@/lib/company-auth"
 /**
  * 12.x 企業 → 求職者 スカウト送信フォーム。
  *
@@ -37,6 +38,8 @@ export default async function ScoutNewPage({ searchParams }: Props) {
   const role = (session.user as { role?: string }).role
   const companyId = (session.user as { companyId?: string }).companyId
   if (!companyId) redirect("/login")
+  // 利用停止中の企業には何も描画しない (案内は layout が表示する)
+  if (await isCompanySuspendedForPage(companyId)) return null
   if (role !== "company_admin" && role !== "company_member") redirect("/login")
 
   // スカウト機能は求職者 1 万人突破まで未解放

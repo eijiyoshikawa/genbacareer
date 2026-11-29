@@ -23,7 +23,8 @@ const profileSchema = z.object({
   employeeVoice: z.string().max(4000).optional().default(""),
   capital: z.string().max(100).optional().default(""),
   foundedOn: z.string().max(100).optional().default(""),
-  employeeCount: z.string().max(100).optional().default(""),
+  // DB 列は VARCHAR(50)。100 まで通すと 51 文字以上で保存時に 500 になっていた
+  employeeCount: z.string().max(50).optional().default(""),
   logoUrl: urlOrEmpty(),
   photos: z
     .array(z.string().url().max(500))

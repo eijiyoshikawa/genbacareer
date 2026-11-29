@@ -1,3 +1,4 @@
+import { isCompanySuspendedForPage } from "@/lib/company-auth"
 /**
  * 12.x 企業 スカウト送信履歴一覧。
  *
@@ -34,6 +35,8 @@ export default async function CompanyScoutsPage() {
   const role = (session.user as { role?: string }).role
   const companyId = (session.user as { companyId?: string }).companyId
   if (!companyId) redirect("/login")
+  // 利用停止中の企業には何も描画しない (案内は layout が表示する)
+  if (await isCompanySuspendedForPage(companyId)) return null
   if (role !== "company_admin" && role !== "company_member") redirect("/login")
 
   const scouts = await prisma.scoutMessage.findMany({

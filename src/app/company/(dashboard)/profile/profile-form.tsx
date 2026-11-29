@@ -321,7 +321,7 @@ export function ProfileForm({
             placeholder="例: 50（「名」は不要）"
             value={data.employeeCount}
             onChange={(v) => update("employeeCount", v)}
-            maxLength={100}
+            maxLength={50}
           />
         </div>
       </section>
