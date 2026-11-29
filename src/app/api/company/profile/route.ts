@@ -23,7 +23,8 @@ const profileSchema = z.object({
   employeeVoice: z.string().max(4000).optional().default(""),
   capital: z.string().max(100).optional().default(""),
   foundedOn: z.string().max(100).optional().default(""),
-  employeeCount: z.string().max(100).optional().default(""),
+  // DB 列は VARCHAR(50)。100 まで通すと 51 文字以上で保存時に 500 になっていた
+  employeeCount: z.string().max(50).optional().default(""),
   logoUrl: urlOrEmpty(),
   photos: z
     .array(z.string().url().max(500))
@@ -34,7 +35,9 @@ const profileSchema = z.object({
     .array(
       z.object({
         name: z.string().min(1).max(60),
-        url: z.string().url().max(500),
+        // 表示側 (parseSchedulingUrls) は https だけを採用する。http を受け付けると
+        // 「保存できたのに応募者には出ない」状態になる。
+        url: z.string().url().max(500).regex(/^https:\/\//i),
         primary: z.boolean().optional(),
       })
     )
@@ -140,6 +143,11 @@ export async function PATCH(request: NextRequest) {
       commuteAllowance: true,
       companyFeatures: true,
       businessContent: true,
+      // 時間軸・人気シグナル。省くと新着加点と閲覧数加点が 0 で再計算され、
+      // プロフィールを保存するたびに自社求人の順位が下がってしまう。
+      publishedAt: true,
+      expiresAt: true,
+      viewCount: true,
     },
   })
 

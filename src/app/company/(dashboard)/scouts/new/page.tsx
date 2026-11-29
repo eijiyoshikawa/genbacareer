@@ -1,3 +1,4 @@
+import { isCompanySuspendedForPage } from "@/lib/company-auth"
 /**
  * 12.x 企業 → 求職者 スカウト送信フォーム。
  *
@@ -10,6 +11,7 @@
  */
 
 import { auth } from "@/lib/auth"
+import { isValidUuid } from "@/lib/uuid"
 import { prisma } from "@/lib/db"
 import { CandidateAvatar } from "@/components/company/candidate-avatar"
 import { redirect } from "next/navigation"
@@ -36,6 +38,8 @@ export default async function ScoutNewPage({ searchParams }: Props) {
   const role = (session.user as { role?: string }).role
   const companyId = (session.user as { companyId?: string }).companyId
   if (!companyId) redirect("/login")
+  // 利用停止中の企業には何も描画しない (案内は layout が表示する)
+  if (await isCompanySuspendedForPage(companyId)) return null
   if (role !== "company_admin" && role !== "company_member") redirect("/login")
 
   // スカウト機能は求職者 1 万人突破まで未解放
@@ -58,8 +62,15 @@ export default async function ScoutNewPage({ searchParams }: Props) {
   }
 
   const params = await searchParams
-  const userId = params.userId
-  const jobId = params.jobId
+  // 配列 (?userId=a&userId=b) や UUID でない値は Prisma が P2023 で落ちて 500 になる
+  const userId =
+    typeof params.userId === "string" && isValidUuid(params.userId)
+      ? params.userId
+      : undefined
+  const jobId =
+    typeof params.jobId === "string" && isValidUuid(params.jobId)
+      ? params.jobId
+      : undefined
 
   if (!userId || !jobId) {
     return (
@@ -85,8 +96,16 @@ export default async function ScoutNewPage({ searchParams }: Props) {
         company: { select: { name: true } },
       },
     }),
-    prisma.user.findUnique({
-      where: { id: userId },
+    // 送信 API (/api/company/scouts) と同じ条件: 非公開プロフィール・この企業を
+    // ブロックした求職者・退会済みは表示しない (URL の userId を差し替えるだけで
+    // 氏名・アバター・転職意向が見えていた)。
+    prisma.user.findFirst({
+      where: {
+        id: userId,
+        status: "active",
+        profilePublic: true,
+        NOT: { blockedCompanyIds: { has: companyId } },
+      },
       select: {
         id: true,
         name: true,
@@ -161,7 +180,7 @@ export default async function ScoutNewPage({ searchParams }: Props) {
       {existing && (
         <div className="mt-4 border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
           この求職者には既にアクティブなスカウトが送信済みです (
-          {existing.sentAt.toLocaleDateString("ja-JP")} 送信)。期限切れ後に再送できます。
+          {existing.sentAt.toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo" })} 送信)。期限切れ後に再送できます。
         </div>
       )}
 

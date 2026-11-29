@@ -11,9 +11,12 @@
  * BOM 付き UTF-8 (Excel 互換)。
  */
 
+import { isValidUuid } from "@/lib/uuid"
 import { type NextRequest } from "next/server"
 import { auth } from "@/lib/auth"
+import { getSuspendedCompanyError } from "@/lib/company-auth"
 import { prisma } from "@/lib/db"
+import { csvEscape } from "@/lib/csv"
 
 export const dynamic = "force-dynamic"
 
@@ -26,15 +29,6 @@ const VALID_STATUSES = [
   "rejected",
 ] as const
 
-function csvEscape(value: string | number | null | undefined): string {
-  if (value === null || value === undefined) return ""
-  const s = String(value)
-  if (/[",\r\n]/.test(s)) {
-    return `"${s.replace(/"/g, '""')}"`
-  }
-  return s
-}
-
 const STATUS_LABEL: Record<string, string> = {
   applied: "応募済み",
   reviewing: "選考中",
@@ -42,6 +36,7 @@ const STATUS_LABEL: Record<string, string> = {
   offered: "内定",
   hired: "採用",
   rejected: "不採用",
+  withdrawn: "応募取り消し",
 }
 
 const HEADERS = [
@@ -73,6 +68,9 @@ export async function GET(request: NextRequest) {
   if (!companyId) {
     return new Response("forbidden", { status: 403 })
   }
+  if (await getSuspendedCompanyError(companyId)) {
+    return new Response("forbidden", { status: 403 })
+  }
 
   const url = new URL(request.url)
   const status = url.searchParams.get("status")
@@ -87,7 +85,8 @@ export async function GET(request: NextRequest) {
     ...(status && (VALID_STATUSES as readonly string[]).includes(status)
       ? { status }
       : {}),
-    ...(jobId ? { jobId } : {}),
+    // UUID でない値を @db.Uuid 列に渡すと Prisma が P2023 で 500 になる
+    ...(jobId && isValidUuid(jobId) ? { jobId } : {}),
     ...(from || to
       ? {
           createdAt: {
@@ -135,7 +134,13 @@ export async function GET(request: NextRequest) {
         a.user.phone ?? "",
         a.user.prefecture ?? "",
         STATUS_LABEL[a.status] ?? a.status,
-        a.interviewAt ? a.interviewAt.toISOString() : "",
+        a.interviewAt
+          ? a.interviewAt.toLocaleString("sv-SE", {
+              timeZone: "Asia/Tokyo",
+              dateStyle: "short",
+              timeStyle: "short",
+            })
+          : "",
         a.interviewVenue ?? "",
         a.message ?? "",
         a.internalNotes ?? "",

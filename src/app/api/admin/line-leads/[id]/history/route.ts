@@ -43,6 +43,10 @@ export async function GET(
   }
 
   // 並列に取得
+  const sameContact = [
+    ...(lead.phone ? [{ phone: lead.phone }] : []),
+    ...(lead.email ? [{ email: lead.email }] : []),
+  ]
   const [viewedJobs, clickedJobs, otherLeads] = await Promise.all([
     lead.sessionId
       ? prisma.jobView
@@ -93,11 +97,15 @@ export async function GET(
           })
           .catch(() => [])
       : Promise.resolve([]),
-    prisma.lineLead
+    // 友だち追加だけの行は電話・メールが空文字。空同士を「同じ人」として並べない
+    // (以前は無関係の友だち追加が最大 20 件「同じ電話 / メールの他の lead」に出ていた)。
+    sameContact.length === 0
+      ? Promise.resolve([])
+      : prisma.lineLead
       .findMany({
         where: {
           id: { not: lead.id },
-          OR: [{ phone: lead.phone }, { email: lead.email }],
+          OR: sameContact,
         },
         orderBy: { createdAt: "desc" },
         take: 20,

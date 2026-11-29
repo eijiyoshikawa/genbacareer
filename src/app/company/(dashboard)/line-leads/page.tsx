@@ -1,3 +1,4 @@
+import { isCompanySuspendedForPage } from "@/lib/company-auth"
 import { redirect } from "next/navigation"
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
@@ -25,9 +26,11 @@ export default async function CompanyLineLeadsPage({ searchParams }: Props) {
   if (role !== "company_admin" && role !== "company_member") redirect("/login")
   const companyId = (session.user as { companyId?: string }).companyId
   if (!companyId) redirect("/login")
+  // 利用停止中の企業には何も描画しない (案内は layout が表示する)
+  if (await isCompanySuspendedForPage(companyId)) return null
 
   const params = await searchParams
-  const page = Math.max(1, Number(params.page ?? "1"))
+  const page = Math.max(1, Number(params.page ?? "1") || 1)
   const statusFilter = isLeadStatus(params.status) ? params.status : undefined
 
   const where = {
@@ -149,7 +152,7 @@ export default async function CompanyLineLeadsPage({ searchParams }: Props) {
                     <p className="text-sm font-bold text-gray-900">
                       {lead.name}
                       <span className="ml-2 text-xs font-normal text-gray-500">
-                        {new Date(lead.createdAt).toLocaleString("ja-JP", {
+                        {new Date(lead.createdAt).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo",
                           month: "numeric",
                           day: "numeric",
                           hour: "2-digit",

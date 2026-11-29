@@ -1,3 +1,4 @@
+import { requireAdminPage } from "@/lib/admin-page-auth"
 import { prisma } from "@/lib/db"
 import { Users, ShieldAlert, ShieldCheck } from "lucide-react"
 import type { Metadata } from "next"
@@ -22,10 +23,11 @@ export default async function AdminUsersPage({
 }: {
   searchParams: SearchParams
 }) {
+  await requireAdminPage()
   const sp = await searchParams
   const status = sp.status ?? "all"
   const q = sp.q?.trim() ?? ""
-  const page = Math.max(1, Number(sp.page ?? "1"))
+  const page = Math.max(1, Number(sp.page ?? "1") || 1)
 
   const where = {
     ...(status === "active"
@@ -137,7 +139,7 @@ export default async function AdminUsersPage({
                   {u.prefecture ?? "—"}
                 </td>
                 <td className="px-3 py-2 text-xs text-gray-500">
-                  {u.createdAt.toLocaleDateString("ja-JP")}
+                  {u.createdAt.toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo" })}
                 </td>
                 <td className="px-3 py-2">
                   {u.status === "active" && (

@@ -67,21 +67,54 @@ function ipv4MatchesCidr(ip: string, cidr: string): boolean {
   return (ipInt & maskBits) === (baseInt & maskBits)
 }
 
+/** IPv6 アドレスを 128 ビットの整数にする ("::" の省略を展開)。不正なら null。 */
+function ipv6ToBigInt(ip: string): bigint | null {
+  const addr = ip.trim().toLowerCase().replace(/%.*$/, "")
+  if (!addr.includes(":") || addr.includes(".")) return null
+  const halves = addr.split("::")
+  if (halves.length > 2) return null
+  const head = halves[0] ? halves[0].split(":") : []
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(":") : []
+  const missing = 8 - head.length - tail.length
+  if (halves.length === 1 ? missing !== 0 : missing < 1) return null
+  const groups = [...head, ...Array<string>(halves.length === 2 ? missing : 0).fill("0"), ...tail]
+  let value = BigInt(0)
+  for (const g of groups) {
+    if (!/^[0-9a-f]{1,4}$/.test(g)) return null
+    value = (value << BigInt(16)) | BigInt(parseInt(g, 16))
+  }
+  return value
+}
+
+/**
+ * IPv6 CIDR マッチ (例: "2001:db8::/32")。
+ * 以前は文字列の前方一致で、"2001:db8::/32" に対して範囲内の "2001:db8:1234::1" が
+ * 一致せず (基準側の "::" が邪魔をする)、許可したはずの管理者が 403 になっていた。
+ */
+function ipv6MatchesCidr(ip: string, cidr: string): boolean {
+  const [base, maskStr] = cidr.split("/")
+  if (!base || !maskStr) return false
+  const mask = Number(maskStr)
+  if (!Number.isInteger(mask) || mask < 0 || mask > 128) return false
+  const ipInt = ipv6ToBigInt(ip)
+  const baseInt = ipv6ToBigInt(base)
+  if (ipInt === null || baseInt === null) return false
+  const shift = BigInt(128 - mask)
+  return ipInt >> shift === baseInt >> shift
+}
+
 /**
  * クライアント IP が allowlist にマッチするか。
  *
  * - 単一 IP: 完全一致
- * - CIDR: ipv4MatchesCidr のみサポート (IPv6 CIDR は文字列前方一致で簡易対応)
+ * - CIDR: IPv4 / IPv6 とも先頭 N ビットで比較
  */
 export function ipMatches(clientIp: string, entry: string): boolean {
   if (entry === clientIp) return true
   if (entry.includes("/")) {
     // CIDR
     if (entry.includes(".")) return ipv4MatchesCidr(clientIp, entry)
-    // IPv6 CIDR は簡易対応: プレフィックス文字列マッチ
-    const [base] = entry.split("/")
-    if (!base) return false
-    return clientIp.toLowerCase().startsWith(base.toLowerCase())
+    return ipv6MatchesCidr(clientIp, entry)
   }
   return false
 }

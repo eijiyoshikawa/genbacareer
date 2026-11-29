@@ -1,4 +1,5 @@
-import { prisma } from "@/lib/db"
+import { cache } from "react"
+import { prisma, withDbRetry } from "@/lib/db"
 import { notFound, redirect, permanentRedirect } from "next/navigation"
 import { headers } from "next/headers"
 import Link from "next/link"
@@ -37,6 +38,7 @@ import { RightTocNav } from "@/components/jobs/right-toc-nav"
 import { StickyActionBar } from "@/components/jobs/sticky-action-bar"
 import { ReportButton } from "@/components/reports/report-button"
 import { findRelatedJobs } from "@/lib/job-matching"
+import { cachedQuery } from "@/lib/cached-query"
 import { RelatedAreaCategoryLinks } from "@/components/jobs/related-area-category-links"
 import { HeroBanner } from "@/components/jobs/hero-banner"
 import { JobSpec } from "@/components/jobs/job-spec"
@@ -54,64 +56,15 @@ type Props = {
   searchParams?: Promise<Record<string, string | undefined>>
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const { id } = await params
-  if (!isValidUuid(id)) return { title: "求人が見つかりません" }
-  const job = await prisma.job.findUnique({
-    where: { id },
-    select: {
-      title: true,
-      prefecture: true,
-      category: true,
-      status: true,
-      dedupedTo: true,
-    },
-  })
-  if (!job) return { title: "求人が見つかりません" }
-
-  // 重複求人: canonical を正規ページに向ける（ページ本体で 301 リダイレクトもする）
-  if (job.dedupedTo) {
-    return {
-      title: job.title,
-      alternates: { canonical: `/jobs/${job.dedupedTo}` },
-      robots: { index: false, follow: true },
-    }
-  }
-
-  // 終了求人: インデックス対象から外す（既存ブックマーク用に表示はする）
-  if (job.status === "closed") {
-    return {
-      title: `${job.title}（募集終了）`,
-      description: `${job.prefecture}の${job.title}の求人は現在募集を終了しています。`,
-      alternates: { canonical: `/jobs/${id}` },
-      robots: { index: false, follow: true },
-    }
-  }
-
-  return {
-    title: job.title,
-    description: `${job.prefecture}の${job.title}の求人詳細。ゲンバキャリアで建設業界の最新求人をチェック。`,
-    alternates: { canonical: `/jobs/${id}` },
-  }
-}
-
-export default async function JobDetailPage({ params, searchParams }: Props) {
-  const { id } = await params
-  // 不正な UUID（メールアドレス等を ID 部分に放り込んだスクレイパー対策）。
-  // Prisma に渡す前に弾いて 404 を返す。
-  if (!isValidUuid(id)) notFound()
-  const sp = (await searchParams) ?? {}
-  const isPreview = sp.preview === "1"
-  // 閲覧記録はクライアント beacon (<JobViewBeacon />) 経由で行う。
-  // SSR 中に DB 書き込みを行わないことで、TTFB と将来の ISR 化を可能にする。
-
-  // 詳細ページで実際に使うカラムだけを select する。
-  // rawData (Hellowork 由来の Json 丸ごと格納) や dedupeKey 等は不要なので含めない。
-  // viewCount は別途 increment で update するだけなので select 不要。
-  const job = await prisma.job.findUnique({
+// generateMetadata とページ本体が同じ求人を別々に引いていたため、1 回の表示で DB 接続を
+// 2 本使っていた (もっともクロールされる経路で、接続枯渇の一因)。React の cache() で
+// 同一リクエスト内の取得を 1 本にまとめる。
+const loadJobDetail = cache((id: string) =>
+  withDbRetry(() => prisma.job.findUnique({
     where: { id },
     select: {
       id: true,
+      previewToken: true,
       title: true,
       description: true,
       requirements: true,
@@ -186,9 +139,72 @@ export default async function JobDetailPage({ params, searchParams }: Props) {
         },
       },
     },
-  })
+  }))
+)
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { id } = await params
+  if (!isValidUuid(id)) return { title: "求人が見つかりません" }
+  // metadata の取得失敗でページ全体を落とさない (本体側で改めて取得・判定する)
+  const job = await loadJobDetail(id).catch(() => undefined)
+  if (job === undefined) return { title: "求人詳細" }
+  if (!job) return { title: "求人が見つかりません" }
+
+  // 重複求人: canonical を正規ページに向ける（ページ本体で 301 リダイレクトもする）
+  if (job.dedupedTo) {
+    return {
+      title: job.title,
+      alternates: { canonical: `/jobs/${job.dedupedTo}` },
+      robots: { index: false, follow: true },
+    }
+  }
+
+  // 終了求人: インデックス対象から外す（既存ブックマーク用に表示はする）
+  if (job.status === "closed") {
+    return {
+      title: `${job.title}（募集終了）`,
+      description: `${job.prefecture}の${job.title}の求人は現在募集を終了しています。`,
+      alternates: { canonical: `/jobs/${id}` },
+      robots: { index: false, follow: true },
+    }
+  }
+
+  // 下書きなど掲載中以外はインデックスさせない
+  if (job.status !== "active") {
+    return { title: job.title, robots: { index: false, follow: false } }
+  }
+
+  return {
+    title: job.title,
+    description: `${job.prefecture}の${job.title}の求人詳細。ゲンバキャリアで建設業界の最新求人をチェック。`,
+    alternates: { canonical: `/jobs/${id}` },
+  }
+}
+
+export default async function JobDetailPage({ params, searchParams }: Props) {
+  const { id } = await params
+  // 不正な UUID（メールアドレス等を ID 部分に放り込んだスクレイパー対策）。
+  // Prisma に渡す前に弾いて 404 を返す。
+  if (!isValidUuid(id)) notFound()
+  const sp = (await searchParams) ?? {}
+  const previewParam = typeof sp.preview === "string" ? sp.preview : ""
+  // 閲覧記録はクライアント beacon (<JobViewBeacon />) 経由で行う。
+  // SSR 中に DB 書き込みを行わないことで、TTFB と将来の ISR 化を可能にする。
+
+  // 詳細ページで実際に使うカラムだけを select する。
+  // rawData (Hellowork 由来の Json 丸ごと格納) や dedupeKey 等は不要なので含めない。
+  // viewCount は別途 increment で update するだけなので select 不要。
+  const job = await loadJobDetail(id)
 
   if (!job) notFound()
+
+  // プレビューは発行済みトークン (Job.previewToken) と一致したときだけ有効。
+  // 以前は ?preview=1 を付けるだけで誰でもログインゲートを回避でき、下書きも閲覧できた。
+  const isPreview =
+    previewParam.length >= 16 &&
+    previewParam.length <= 64 &&
+    !!job.previewToken &&
+    job.previewToken === previewParam
 
   // 重複求人として close された場合: 正規ページへ 301 リダイレクト。
   // これがないと Google が「user-declared canonical と Google's choice が違う」と
@@ -200,23 +216,35 @@ export default async function JobDetailPage({ params, searchParams }: Props) {
   // 未登録ゲストは「グローバル上位 15 件（recommended sort / フィルタ無し）」の詳細のみ閲覧可。
   // 検索エンジン等のクローラは Google for Jobs SEO 維持のため除外する。
   const session = await auth().catch(() => null)
+
+  // 下書きは「プレビュートークン保持者 / 掲載企業 / 管理者」以外には存在を見せない
+  if (job.status === "draft" && !isPreview) {
+    const su = session?.user as { role?: string; companyId?: string } | undefined
+    const isOwner = !!su?.companyId && su.companyId === job.company?.id
+    if (!isOwner && su?.role !== "admin") notFound()
+  }
+
   if (!session?.user?.id && !isPreview) {
     const hdrs = await headers()
     const ua = hdrs.get("user-agent")
     if (!isCrawlerUserAgent(ua)) {
       const allowedIds = await getGuestAccessibleJobIds()
       if (!allowedIds.includes(id)) {
-        redirect(`/login?callbackUrl=${encodeURIComponent(`/jobs/${id}`)}`)
+        // utm_* は残して戻す (求人フィード経由の流入元がログインを挟むと消えていた)
+        const utm = new URLSearchParams()
+        for (const [k, v] of Object.entries(sp)) {
+          if (k.startsWith("utm_") && typeof v === "string" && v.length <= 100) {
+            utm.set(k, v)
+          }
+        }
+        const back = utm.size > 0 ? `/jobs/${id}?${utm.toString()}` : `/jobs/${id}`
+        redirect(`/login?callbackUrl=${encodeURIComponent(back)}`)
       }
     }
   }
 
-  // プレビューモードではトラッキングを行わない（社内チェックを実件数に混ぜないため）
-  if (!isPreview) {
-    prisma.job
-      .update({ where: { id }, data: { viewCount: { increment: 1 } } })
-      .catch(() => {})
-  }
+  // 閲覧数の加算はクライアント beacon (POST /api/jobs/[id]/view) 側で行う。
+  // ここ (SSR) では DB に書き込まない。
 
   const jsonLd = generateJobPostingSchema({
     id: job.id,
@@ -351,7 +379,13 @@ export default async function JobDetailPage({ params, searchParams }: Props) {
 
   // 11.7 類似求人レコメンド: findRelatedJobs ヘルパーで 4 件取得
   // (同カテゴリ × 同県 → 同カテゴリ → 同県 → 全国 のフォールバック)
-  const relatedJobs = await findRelatedJobs(job.id, 4).catch(() => [])
+  // 求人ごとに 5 分キャッシュする (最大 4 回の findMany を毎回実行していた)。
+  const relatedJobs = await cachedQuery(["related-jobs", job.id], 300, () =>
+    findRelatedJobs(job.id, 4, {
+      category: job.category,
+      prefecture: job.prefecture,
+    })
+  ).catch(() => [])
 
   // 12.3 ログインユーザーがこの求人を「気になる」登録しているか
   const loggedInUserId = session?.user?.id
@@ -369,10 +403,13 @@ export default async function JobDetailPage({ params, searchParams }: Props) {
   return (
     <div className="bg-gray-50 min-h-screen pb-24 sm:pb-28">
       <JobViewBeacon jobId={job.id} enabled={!isPreview} />
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: toJsonLdScript(jsonLd) }}
-      />
+      {/* 募集終了・下書きには JobPosting を出さない (Google for Jobs の期限切れ求人掲載を防ぐ) */}
+      {job.status === "active" && (!job.expiresAt || job.expiresAt > new Date()) && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: toJsonLdScript(jsonLd) }}
+        />
+      )}
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: toJsonLdScript(breadcrumb) }}
@@ -398,6 +435,17 @@ export default async function JobDetailPage({ params, searchParams }: Props) {
             }}
           />
         ))}
+
+      {job.status === "closed" && !isPreview && (
+        <div className="bg-gray-800">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-3 text-sm font-bold text-white">
+            この求人は募集を終了しました。
+            <Link href="/jobs" className="ml-2 underline">
+              募集中の求人を探す
+            </Link>
+          </div>
+        </div>
+      )}
 
       {isPreview && (
         <div className="bg-amber-100 border-b border-amber-300">
@@ -805,8 +853,8 @@ export default async function JobDetailPage({ params, searchParams }: Props) {
         </div>
       </div>
 
-      {/* Bottom sticky action bar */}
-      <StickyActionBar
+      {/* Bottom sticky action bar (募集終了の求人には応募導線を出さない) */}
+      {job.status !== "closed" && <StickyActionBar
         jobId={job.id}
         title={job.title}
         companyName={job.company?.name ?? null}
@@ -817,7 +865,7 @@ export default async function JobDetailPage({ params, searchParams }: Props) {
         }
         initialInterested={isInterested}
         loggedIn={!!loggedInUserId}
-      />
+      />}
     </div>
   )
 }
@@ -837,7 +885,10 @@ function computeValidUntilInfo(validUntil: Date | null): {
 } | null {
   if (!validUntil) return null
   const now = Date.now()
-  const target = validUntil.getTime()
+  // validUntil は日付のみ (DATE) で UTC 0 時として読まれる。締切日の終わり
+  // (JST 23:59:59.999 = UTC 0 時 + 15h - 1ms) まで応募できるので、そこを基準にする。
+  // UTC 0 時のままだと、締切日当日の 9:00 (JST) 以降は締切の表示が消えていた。
+  const target = validUntil.getTime() + 15 * 60 * 60 * 1000 - 1
   const diffMs = target - now
   if (diffMs < 0) return null // 期限切れ
   const daysLeft = Math.ceil(diffMs / (24 * 60 * 60 * 1000))

@@ -181,6 +181,9 @@ async function postForm(
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body,
+    // 応答が返らないまま関数の実行上限まで待ち続けると、進捗が記録されずに
+    // 次回も同じページからやり直しになり、取り込みの巡回が止まる。
+    signal: AbortSignal.timeout(90_000),
   })
 
   if (!res.ok) {
@@ -438,10 +441,22 @@ function toHelloworkJobData(
     companyFeatures: str(record.kaishatokucho),
     businessContent: str(record.jigyony),
     companyUrl: str(record.jgshhp),
-    validUntil: parseDate(str(record.kjyukoymd)),
+    validUntil: endOfJstDay(parseDate(str(record.kjyukoymd))),
     receivedDate: parseDate(str(record.uktkymd_seireki)),
     rawData,
   }
+}
+
+/**
+ * 有効期限 (日付のみ) を「その日の 23:59:59.999 JST」に変換する。
+ * parseDate は UTC 0 時 (= JST 9 時) を返すため、そのまま expiresAt に使うと
+ * 有効期限当日の朝 9 時に JSON-LD の validThrough が過去になり、
+ * expire-jobs cron (毎日 00:05 JST) で期限前に掲載終了してしまう。
+ */
+export function endOfJstDay(date: Date | null): Date | null {
+  if (!date) return null
+  // UTC 0 時 + 15h = 翌日 0 時 JST。そこから 1ms 引いて当日の終わりにする
+  return new Date(date.getTime() + 15 * 60 * 60 * 1000 - 1)
 }
 
 /** "YYYY-MM-DD" / "YYYYMMDD" / "YYYY/MM/DD" を Date に変換。失敗時は null。 */

@@ -87,6 +87,22 @@ export async function POST(
   ])
 
   if (!lead) return Response.json({ error: "lead_not_found" }, { status: 404 })
+  // 配信停止は LINE アカウント単位で守る。停止の記録は別の応募 (別の行) に付いている
+  // ことがあるので、同じ LINE アカウントのどれかの行が停止済みなら送らない。
+  if (lead.lineUserId) {
+    const optedOut = await prisma.lineLead.count({
+      where: { lineUserId: lead.lineUserId, optedOut: true },
+    })
+    if (optedOut > 0) {
+      return Response.json(
+        {
+          error: "opted_out",
+          message: "この方は LINE の配信停止を希望しているため送信できません。",
+        },
+        { status: 409 }
+      )
+    }
+  }
   if (!lead.lineUserId) {
     return Response.json(
       {

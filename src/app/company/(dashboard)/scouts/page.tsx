@@ -1,3 +1,4 @@
+import { isCompanySuspendedForPage } from "@/lib/company-auth"
 /**
  * 12.x 企業 スカウト送信履歴一覧。
  *
@@ -34,6 +35,8 @@ export default async function CompanyScoutsPage() {
   const role = (session.user as { role?: string }).role
   const companyId = (session.user as { companyId?: string }).companyId
   if (!companyId) redirect("/login")
+  // 利用停止中の企業には何も描画しない (案内は layout が表示する)
+  if (await isCompanySuspendedForPage(companyId)) return null
   if (role !== "company_admin" && role !== "company_member") redirect("/login")
 
   const scouts = await prisma.scoutMessage.findMany({
@@ -155,7 +158,12 @@ function StatCard({ label, value }: { label: string; value: number }) {
 }
 
 function formatDate(d: Date): string {
-  return `${d.getFullYear()}/${(d.getMonth() + 1)
-    .toString()
-    .padStart(2, "0")}/${d.getDate().toString().padStart(2, "0")}`
+  // サーバー (UTC) でレンダリングされるため JST を明示する。指定しないと
+  // 0:00〜8:59 JST の日時が前日の日付で表示される。
+  return d.toLocaleDateString("ja-JP", {
+    timeZone: "Asia/Tokyo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  })
 }

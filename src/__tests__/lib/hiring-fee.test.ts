@@ -75,6 +75,27 @@ describe("resolveHiringFee (年収35%モデル)", () => {
     expect(resolveHiringFee({})).toBe(HIRING_FEE_FALLBACK)
     expect(resolveHiringFee(null)).toBe(HIRING_FEE_FALLBACK)
   })
+  it("桁違いの給与入力で下限未満になる推定は暫定額にする (¥0 請求を作らない)", () => {
+    // 「25」(万円のつもり) → 年収 300 円 × 35% = ¥0
+    expect(resolveHiringFee({ salaryMin: 25, salaryType: "monthly" })).toBe(
+      HIRING_FEE_FALLBACK,
+    )
+    expect(resolveHiringFee({ salaryMin: 1, salaryType: "annual" })).toBe(
+      HIRING_FEE_FALLBACK,
+    )
+  })
+  it("上限を超える推定も暫定額にする (月給欄に年収・時給欄に巨大な値)", () => {
+    expect(resolveHiringFee({ salaryMin: 4_500_000, salaryType: "monthly" })).toBe(
+      HIRING_FEE_FALLBACK,
+    )
+    expect(resolveHiringFee({ salaryMin: 100_000_000, salaryType: "hourly" })).toBe(
+      HIRING_FEE_FALLBACK,
+    )
+    // 上限ちょうどまでは自動計算のまま
+    expect(resolveHiringFee({ salaryMin: 14_000_000, salaryType: "annual" })).toBe(
+      4_900_000,
+    )
+  })
   it("率は 35%", () => {
     expect(HIRING_FEE_RATE).toBe(0.35)
   })
@@ -88,5 +109,16 @@ describe("isValidHiringFee", () => {
     expect(isValidHiringFee(HIRING_FEE_MIN - 1)).toBe(false)
     expect(isValidHiringFee(HIRING_FEE_MAX + 1)).toBe(false)
     expect(isValidHiringFee(1_400_000.5)).toBe(false)
+  })
+})
+
+describe("estimateAnnualIncome — 下限 0 の扱い", () => {
+  it("salaryMin が 0 のときは salaryMax を基準にする", () => {
+    expect(
+      estimateAnnualIncome({ salaryMin: 0, salaryMax: 300_000, salaryType: "monthly" }),
+    ).toBe(3_600_000)
+  })
+  it("下限も上限も無ければ null", () => {
+    expect(estimateAnnualIncome({ salaryMin: 0, salaryMax: null })).toBeNull()
   })
 })

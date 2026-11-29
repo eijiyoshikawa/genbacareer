@@ -1,3 +1,4 @@
+import { isCompanySuspendedForPage } from "@/lib/company-auth"
 /**
  * 12.3 気になる: 企業ダッシュボード「気になられた」一覧。
  *
@@ -25,9 +26,15 @@ export default async function CompanyInterestsPage() {
   if (!session?.user) redirect("/login")
   const companyId = (session.user as { companyId?: string }).companyId
   if (!companyId) redirect("/login")
+  // 利用停止中の企業には何も描画しない (案内は layout が表示する)
+  if (await isCompanySuspendedForPage(companyId)) return null
 
   const interests = await prisma.jobInterest.findMany({
-    where: { job: { companyId } },
+    // この企業をブロックした求職者・退会済みは候補に出さない (候補者一覧と同条件)
+    where: {
+      job: { companyId },
+      user: { status: "active", NOT: { blockedCompanyIds: { has: companyId } } },
+    },
     orderBy: { createdAt: "desc" },
     take: 100,
     select: {
@@ -117,7 +124,7 @@ export default async function CompanyInterestsPage() {
                 </div>
                 <div className="flex flex-col items-end gap-2 text-right shrink-0">
                   <p className="text-xs text-gray-400">
-                    {i.createdAt.toLocaleString("ja-JP")}
+                    {i.createdAt.toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" })}
                   </p>
                   <Link
                     href={`/company/scouts/new?userId=${i.user.id}&jobId=${i.job.id}`}

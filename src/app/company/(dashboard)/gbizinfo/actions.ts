@@ -44,6 +44,16 @@ export async function saveCorporateNumber(
   const companyId = (session.user as { companyId?: string }).companyId
   if (!companyId) return { ok: false, error: "企業情報が見つかりません" }
 
+  // 審査前・否認・利用停止の企業には登録させない (自己登録しただけのアカウントが
+  // 他社の法人番号を先に押さえると、本来の企業が「登録済み」で弾かれる)
+  const own = await prisma.company.findUnique({
+    where: { id: companyId },
+    select: { status: true },
+  })
+  if (own?.status !== "approved") {
+    return { ok: false, error: "企業アカウントの審査完了後にご利用いただけます" }
+  }
+
   const parsed = Input.safeParse({
     corporateNumber: formData.get("corporateNumber"),
   })
@@ -73,14 +83,24 @@ export async function saveCorporateNumber(
     snapshot = await fetchSnapshot(corporateNumber)
   }
 
+  // 番号を変えたのに新しい情報を取得できなかった場合、前の法人の情報 (建設業許可の
+  // バッジ・資本金など) を残さない。以前は番号だけ変わり、別法人の許可情報が
+  // 公開ページに表示され続けた。
+  const current = await prisma.company.findUnique({
+    where: { id: companyId },
+    select: { corporateNumber: true },
+  })
+  const numberChanged = current?.corporateNumber !== corporateNumber
+
   await prisma.company.update({
     where: { id: companyId },
     data: {
       corporateNumber,
-      ...(snapshot && {
-        gbizData: snapshot as unknown as object,
-        gbizSyncedAt: new Date(),
-      }),
+      ...(snapshot
+        ? { gbizData: snapshot as unknown as object, gbizSyncedAt: new Date() }
+        : numberChanged
+          ? { gbizData: Prisma.DbNull, gbizSyncedAt: null }
+          : {}),
     },
   })
 

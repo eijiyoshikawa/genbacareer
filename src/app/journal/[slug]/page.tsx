@@ -1,7 +1,8 @@
+import { cache } from "react"
 import { notFound } from "next/navigation"
 import Link from "next/link"
 import { buildPublicJobOrderBy } from "@/lib/job-sort"
-import { prisma } from "@/lib/db"
+import { prisma, withDbRetry, isDbUnderPressure } from "@/lib/db"
 import { publishedArticleFilter } from "@/lib/articles"
 import { ChevronRight } from "lucide-react"
 import { Buildings, Clock, ArrowLeft, ArrowRight, Tag } from "@phosphor-icons/react/dist/ssr"
@@ -11,7 +12,7 @@ import type { Metadata } from "next"
 import { trackEvent } from "@/lib/track"
 import { ShareButtons } from "@/components/journal/share-buttons"
 import { JobCard } from "@/components/jobs/job-card"
-import { CATEGORIES } from "@/lib/categories"
+import { CONSTRUCTION_CATEGORY_VALUES } from "@/lib/categories"
 import {
   generateArticleSchema,
   generateBreadcrumbSchema,
@@ -28,22 +29,20 @@ type Props = {
   params: Promise<{ slug: string }>
 }
 
+// メタデータと本体で同じ記事を別々に取得しており、1 表示で接続を 2 本使っていた
+// (求人詳細と同じ)。同一リクエスト内では 1 回の取得を共有する。
+const loadArticle = cache((slug: string) =>
+  withDbRetry(() =>
+    prisma.article.findFirst({
+      where: { slug, ...publishedArticleFilter() },
+    })
+  )
+)
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params
-  const article = await prisma.article.findFirst({
-    where: { slug, ...publishedArticleFilter() },
-    select: {
-      title: true,
-      metaDescription: true,
-      excerpt: true,
-      authorName: true,
-      category: true,
-      tags: true,
-      imageUrl: true,
-      publishedAt: true,
-      updatedAt: true,
-    },
-  })
+  const article = await loadArticle(slug).catch(() => undefined)
+  if (article === undefined) return { title: "ゲンバキャリア マガジン" }
   if (!article) return { title: "記事が見つかりません" }
 
   const description =
@@ -90,14 +89,19 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function ArticlePage({ params }: Props) {
   const { slug } = await params
-  const article = await prisma.article.findFirst({
-    where: { slug, ...publishedArticleFilter() },
-  })
+  const article = await loadArticle(slug)
 
   if (!article) notFound()
 
   // Increment view count (non-blocking)
-  prisma.article.update({ where: { id: article.id }, data: { viewCount: { increment: 1 } } }).catch(() => {})
+  // 生 SQL で加算する: prisma.article.update だと @updatedAt も更新され、閲覧のたびに
+  // 記事の「更新日」表示・構造化データの dateModified・サイトマップの lastmod が動いていた。
+  // 接続が逼迫している間は加算しない (無くても表示できる書き込みが接続待ちの列を
+  // 埋めて、復旧を遅らせるため)。
+  if (!isDbUnderPressure()) {
+    prisma.$executeRaw`UPDATE articles SET view_count = view_count + 1 WHERE id = ${article.id}::uuid`
+      .catch(() => {})
+  }
 
   // 13.4 trackEvent("view_article")
   void trackEvent({
@@ -111,7 +115,10 @@ export default async function ArticlePage({ params }: Props) {
   })
 
   // 関連求人 CTA: subcategory が CATEGORIES.value に該当すればその category の active 求人 3 件
-  const subcategoryIsCategory = CATEGORIES.some((c) => c.value === article.subcategory)
+  // 建設 9 カテゴリのみ (other は対象外)
+  const subcategoryIsCategory = (CONSTRUCTION_CATEGORY_VALUES as readonly string[]).includes(
+    article.subcategory ?? ""
+  )
   const relatedJobs = subcategoryIsCategory
     ? await prisma.job
         .findMany({
@@ -146,7 +153,7 @@ export default async function ArticlePage({ params }: Props) {
     select: { slug: true, title: true, publishedAt: true },
     orderBy: { publishedAt: "desc" },
     take: 5,
-  })
+  }).catch(() => [])
 
   // 前後の記事 (publishedAt 順、同カテゴリ内)
   const [prevArticle, nextArticle] = await Promise.all([
@@ -169,7 +176,9 @@ export default async function ArticlePage({ params }: Props) {
             where: {
               ...publishedArticleFilter(),
               category: article.category,
-              publishedAt: { gt: article.publishedAt },
+              // publishedArticleFilter() の「公開日時が現在以前」を上書きしないよう両方指定する
+              // (予約投稿の記事タイトルが「次の記事」に先出しされ、リンク先は 404 だった)
+              publishedAt: { gt: article.publishedAt, lte: new Date() },
             },
             orderBy: { publishedAt: "asc" },
             select: { slug: true, title: true },
@@ -248,7 +257,7 @@ export default async function ArticlePage({ params }: Props) {
           </span>
           {article.publishedAt && (
             <time className="text-xs text-gray-400" dateTime={article.publishedAt.toISOString()}>
-              {article.publishedAt.toLocaleDateString("ja-JP")}
+              {article.publishedAt.toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo" })}
             </time>
           )}
         </div>
@@ -273,7 +282,7 @@ export default async function ArticlePage({ params }: Props) {
             <span className="hidden sm:inline">
               最終更新:{" "}
               <time dateTime={article.updatedAt.toISOString()}>
-                {article.updatedAt.toLocaleDateString("ja-JP")}
+                {article.updatedAt.toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo" })}
               </time>
             </span>
             <span className="hidden sm:inline text-gray-300">|</span>
@@ -292,7 +301,7 @@ export default async function ArticlePage({ params }: Props) {
           <span>
             最終更新:{" "}
             <time dateTime={article.updatedAt.toISOString()}>
-              {article.updatedAt.toLocaleDateString("ja-JP")}
+              {article.updatedAt.toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo" })}
             </time>
           </span>
           <span>·</span>

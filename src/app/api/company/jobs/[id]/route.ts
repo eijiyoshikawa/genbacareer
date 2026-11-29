@@ -4,6 +4,12 @@ import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { revalidateAfterJobChange } from "@/lib/revalidate-public"
 import { computeDisplayPriority } from "@/lib/job-display-priority"
+import { CONSTRUCTION_CATEGORY_VALUES } from "@/lib/categories"
+import { isValidUuid } from "@/lib/uuid"
+import { requireCompanyAuth, isCompanyAuthError, getPlanExpiredError } from "@/lib/company-auth"
+import { resolveHiringFee } from "@/lib/hiring-fee"
+
+const VALID_CATEGORIES: readonly string[] = CONSTRUCTION_CATEGORY_VALUES
 
 const updateJobSchema = z.object({
   title: z.string().min(1).max(200).optional(),
@@ -12,8 +18,8 @@ const updateJobSchema = z.object({
   employmentType: z.enum(["full_time", "part_time", "contract"]).nullable().optional(),
   description: z.string().nullable().optional(),
   requirements: z.string().nullable().optional(),
-  salaryMin: z.number().int().min(0).nullable().optional(),
-  salaryMax: z.number().int().min(0).nullable().optional(),
+  salaryMin: z.number().int().min(0).max(100_000_000).nullable().optional(),
+  salaryMax: z.number().int().min(0).max(100_000_000).nullable().optional(),
   salaryType: z.enum(["monthly", "hourly", "annual"]).nullable().optional(),
   prefecture: z.string().min(1).max(10).optional(),
   city: z.string().max(50).nullable().optional(),
@@ -54,8 +60,36 @@ export async function GET(
   }
 
   const { id } = await params
+  if (!isValidUuid(id)) {
+    return Response.json({ error: "求人が見つかりません" }, { status: 404 })
+  }
 
-  const job = await prisma.job.findUnique({ where: { id } })
+  const job = await prisma.job.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      companyId: true,
+      title: true,
+      category: true,
+      subcategory: true,
+      employmentType: true,
+      description: true,
+      requirements: true,
+      salaryMin: true,
+      salaryMax: true,
+      salaryType: true,
+      prefecture: true,
+      city: true,
+      address: true,
+      benefits: true,
+      tags: true,
+      videoUrls: true,
+      imageUrls: true,
+      status: true,
+      previewToken: true,
+      updatedAt: true,
+    },
+  })
   if (!job || job.companyId !== ctx.companyId) {
     return Response.json({ error: "求人が見つかりません" }, { status: 404 })
   }
@@ -67,12 +101,18 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const ctx = await getCompanySession()
-  if (!ctx) {
-    return Response.json({ error: "企業アカウントでログインしてください" }, { status: 401 })
+  // 求人更新（公開への遷移を含む）は POST（新規投稿）と同様、status=approved の
+  // 企業のみ許可する。以前は getCompanySession() のみで承認状態を見ておらず、
+  // 却下/承認待ちに転落した企業でも既存求人を編集・再公開できてしまっていた。
+  const ctx = await requireCompanyAuth({ requireApproved: true })
+  if (isCompanyAuthError(ctx)) {
+    return Response.json({ error: ctx.error }, { status: ctx.status })
   }
 
   const { id } = await params
+  if (!isValidUuid(id)) {
+    return Response.json({ error: "求人が見つかりません" }, { status: 404 })
+  }
 
   const existing = await prisma.job.findUnique({
     where: { id },
@@ -82,6 +122,7 @@ export async function PUT(
       publishedAt: true,
       updatedAt: true,
       source: true,
+      hiringFeeAmount: true,
       salaryType: true,
       salaryMin: true,
       salaryMax: true,
@@ -117,6 +158,52 @@ export async function PUT(
   }
 
   const { expectedUpdatedAt, ...data } = parsed.data
+
+  // POST と同じカテゴリ制約 (建設業 9 カテゴリ固定)。PUT だけ素通しだと
+  // 無効カテゴリが保存され、公開一覧から黙って消える。
+  if (data.category !== undefined && !VALID_CATEGORIES.includes(data.category)) {
+    return Response.json(
+      { error: `無効なカテゴリです。有効な値: ${VALID_CATEGORIES.join(", ")}` },
+      { status: 400 }
+    )
+  }
+
+  // 公開 (active 化) は承認済み企業のみ。POST / 複製と同条件にし、
+  // 審査中・否認済み企業が既存の下書きを PUT で公開できないようにする。
+  if (data.status === "active" && existing.status !== "active") {
+    const company = await prisma.company.findUnique({
+      where: { id: ctx.companyId },
+      select: { status: true },
+    })
+    if (company?.status !== "approved") {
+      return Response.json(
+        { error: "企業アカウントの審査が完了するまで求人を公開できません" },
+        { status: 403 }
+      )
+    }
+    // 運営が掲載終了にした求人は、企業側の操作では再公開させない。
+    // (掲載終了の印は監査ログ。admin/jobs/[id]/close と action 名を揃えること)
+    // 現在の状態が closed のときだけ確認していたため、closed → draft → active の
+    // 2 回の更新で運営の掲載終了を回避できた。公開への遷移すべてで確認する。
+    const adminClosed = await prisma.auditLog.findFirst({
+      where: { resourceType: "job", resourceId: id, action: "admin_close" },
+      select: { id: true },
+    })
+    if (adminClosed) {
+      return Response.json(
+        {
+          error:
+            "この求人は運営により掲載終了となっています。再公開をご希望の場合はお問い合わせください",
+          code: "CLOSED_BY_ADMIN",
+        },
+        { status: 403 }
+      )
+    }
+    const planExpired = await getPlanExpiredError(ctx.companyId)
+    if (planExpired) {
+      return Response.json({ error: planExpired, code: "PLAN_EXPIRED" }, { status: 403 })
+    }
+  }
 
   // 楽観ロック: クライアントが取得した時点から変わっていなければ更新を許可
   if (expectedUpdatedAt) {
@@ -159,6 +246,50 @@ export async function PUT(
     description: data.description !== undefined ? data.description : existing.description,
     prefecture: data.prefecture !== undefined ? data.prefecture : existing.prefecture,
   }
+  if (
+    merged.salaryMin != null &&
+    merged.salaryMax != null &&
+    merged.salaryMax > 0 &&
+    merged.salaryMin > merged.salaryMax
+  ) {
+    return Response.json(
+      { error: "給与の下限は上限以下で入力してください" },
+      { status: 400 }
+    )
+  }
+  // 選考中の応募がある求人では、成果報酬の基準額が下がる給与変更を受け付けない。
+  // 成果報酬は内定 (offered) にした時点の求人の給与から計算するため、内定の直前に
+  // 月給 30 万 → 2.4 万 (または給与形態を年収に変更) と書き換えてから内定・採用にし、
+  // あとで元に戻せば 126 万円の請求を約 10 万円にできた。内定時に給与が空だった応募は
+  // 採用時の値で計算するので、offered も対象に含める。
+  // 運営が確定額 (hiringFeeAmount) を設定済みの求人は給与に左右されないため対象外。
+  const salaryTouched =
+    data.salaryMin !== undefined ||
+    data.salaryMax !== undefined ||
+    data.salaryType !== undefined
+  if (
+    salaryTouched &&
+    existing.hiringFeeAmount == null &&
+    resolveHiringFee(merged) < resolveHiringFee(existing)
+  ) {
+    const inSelection = await prisma.application.count({
+      where: {
+        jobId: id,
+        status: { in: ["applied", "reviewing", "interview", "offered"] },
+      },
+    })
+    if (inSelection > 0) {
+      return Response.json(
+        {
+          error:
+            "選考中の応募があるため、給与の引き下げ・給与形態の変更はできません。選考の完了後に変更するか、info@let-inc.net までお問い合わせください",
+          code: "SALARY_LOCKED",
+        },
+        { status: 409 }
+      )
+    }
+  }
+
   const displayPriority = computeDisplayPriority(merged)
 
   const job = await prisma.job.update({
@@ -186,8 +317,10 @@ export async function PUT(
 
   // 公開中の求人に変更があった、または初回公開された場合のみ public ページを再生成。
   // draft 編集の度に revalidate する必要は無いので、active なケースに限定する。
-  const isNowActive = data.status === "active" || (!data.status && existing.status === "active")
-  if (isNowActive || publishedAt) {
+  // 公開中 → 下書き / 募集終了 に変えたときも対象 (以前は対象外で、トップや企業ページに
+  // 404 になる求人へのリンクが ISR の期限まで残っていた)。
+  const touchesPublic = existing.status === "active" || data.status === "active"
+  if (touchesPublic || publishedAt) {
     revalidateAfterJobChange({ companyId: existing.companyId })
   }
 
@@ -198,12 +331,15 @@ export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const ctx = await getCompanySession()
-  if (!ctx) {
-    return Response.json({ error: "企業アカウントでログインしてください" }, { status: 401 })
+  const ctx = await requireCompanyAuth({ requireApproved: true })
+  if (isCompanyAuthError(ctx)) {
+    return Response.json({ error: ctx.error }, { status: ctx.status })
   }
 
   const { id } = await params
+  if (!isValidUuid(id)) {
+    return Response.json({ error: "求人が見つかりません" }, { status: 404 })
+  }
 
   const existing = await prisma.job.findUnique({
     where: { id },
@@ -211,6 +347,21 @@ export async function DELETE(
   })
   if (!existing || existing.companyId !== ctx.companyId) {
     return Response.json({ error: "求人が見つかりません" }, { status: 404 })
+  }
+
+  // 応募が付いた求人を物理削除すると Application → BillingEvent まで cascade で
+  // 消え、成果報酬の請求記録と応募者の履歴が失われる。応募がある場合は
+  // 削除を拒否し、掲載終了 (closed) への変更を案内する。
+  const applicationCount = await prisma.application.count({ where: { jobId: id } })
+  if (applicationCount > 0) {
+    return Response.json(
+      {
+        error:
+          "応募のある求人は削除できません。掲載を止める場合はステータスを「掲載終了」に変更してください",
+        code: "HAS_APPLICATIONS",
+      },
+      { status: 409 }
+    )
   }
 
   await prisma.job.delete({ where: { id } })

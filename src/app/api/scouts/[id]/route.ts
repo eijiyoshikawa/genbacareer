@@ -12,6 +12,7 @@
  */
 
 import { NextResponse } from "next/server"
+import { isValidUuid } from "@/lib/uuid"
 import type { NextRequest } from "next/server"
 import { z } from "zod"
 import { auth } from "@/lib/auth"
@@ -42,6 +43,9 @@ export async function GET(
   }
 
   const { id } = await params
+  if (!isValidUuid(id)) {
+    return Response.json({ error: "スカウトが見つかりません" }, { status: 404 })
+  }
 
   const scout = await prisma.scoutMessage.findUnique({
     where: { id },
@@ -66,14 +70,18 @@ export async function GET(
   }
 
   // 未読 → 既読 (期限切れ / 辞退済みは status 変更しない)
-  if (scout.status === "sent") {
-    await prisma.scoutMessage.update({
-      where: { id: scout.id },
+  // 期限の反映は日次 cron なので、期限を過ぎていれば cron 前でも期限切れとして返す。
+  const pastExpiry = scout.expiresAt.getTime() <= Date.now()
+  if (scout.status === "sent" && !pastExpiry) {
+    await prisma.scoutMessage.updateMany({
+      where: { id: scout.id, status: "sent" },
       data: { status: "read", readAt: new Date() },
     })
   }
 
-  return NextResponse.json({ scout })
+  const status =
+    pastExpiry && scout.status !== "declined" ? "expired" : scout.status
+  return NextResponse.json({ scout: { ...scout, status } })
 }
 
 const patchSchema = z.object({
@@ -91,6 +99,9 @@ export async function PATCH(
   }
 
   const { id } = await params
+  if (!isValidUuid(id)) {
+    return Response.json({ error: "スカウトが見つかりません" }, { status: 404 })
+  }
 
   let raw: unknown
   try {
@@ -109,27 +120,34 @@ export async function PATCH(
 
   const scout = await prisma.scoutMessage.findUnique({
     where: { id },
-    select: { id: true, userId: true, status: true },
+    select: { id: true, userId: true, status: true, expiresAt: true },
   })
 
   if (!scout || scout.userId !== me.userId) {
     return NextResponse.json({ error: "スカウトが見つかりません" }, { status: 404 })
   }
 
-  if (scout.status === "expired" || scout.status === "declined") {
-    return NextResponse.json(
-      { error: "このスカウトは既に終了しています" },
-      { status: 409 },
-    )
+  const ended = NextResponse.json(
+    { error: "このスカウトは既に終了しています" },
+    { status: 409 },
+  )
+  if (
+    scout.status === "expired" ||
+    scout.status === "declined" ||
+    scout.expiresAt.getTime() <= Date.now()
+  ) {
+    return ended
   }
 
-  await prisma.scoutMessage.update({
-    where: { id },
+  // 状態を条件に入れて更新する (二重送信や、同時に走った期限切れ処理を上書きしない)
+  const updated = await prisma.scoutMessage.updateMany({
+    where: { id, userId: me.userId, status: { in: ["sent", "read"] } },
     data: {
       status: "declined",
       declineReason: parsed.data.declineReason ?? null,
     },
   })
+  if (updated.count === 0) return ended
 
   return NextResponse.json({ ok: true })
 }

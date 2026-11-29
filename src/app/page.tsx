@@ -49,7 +49,14 @@ import type { Metadata } from "next"
 const getWeeklyTotalJobs = unstable_cache(
   async () => {
     const counts = await getCategoryCounts()
-    return counts.reduce((sum, c) => sum + c.count, 0)
+    // getCategoryCounts は DB エラー時に [] を返す。そのまま合算すると 0 が 7 日間
+    // キャッシュされ、その間ずっと掲載求人数が表示されなかった。空のときは
+    // 例外にしてキャッシュさせない (呼び出し側がその場の件数にフォールバックする)。
+    if (counts.length === 0) throw new Error("category counts unavailable")
+    const construction = new Set<string>(CONSTRUCTION_CATEGORY_VALUES)
+    return counts
+      .filter((c) => construction.has(c.category))
+      .reduce((sum, c) => sum + c.count, 0)
   },
   ["weekly-total-jobs"],
   { revalidate: 7 * 24 * 60 * 60 },
@@ -504,10 +511,11 @@ export default async function HomePage() {
 
   // 表示用の掲載求人数（週1更新）。キャッシュ取得に失敗した場合のみ
   // その場の categoryCounts 合算にフォールバックする。
+  const liveTotalJobs = categoryCounts.reduce((sum, c) => sum + c.count, 0)
   const totalJobs = await withTimeout(
-    getWeeklyTotalJobs(),
+    getWeeklyTotalJobs().catch(() => liveTotalJobs),
     DB_DEADLINE_MS,
-    categoryCounts.reduce((sum, c) => sum + c.count, 0),
+    liveTotalJobs,
     "weeklyTotalJobs",
   )
   const categoriesWithCounts = categories.map((c) => ({
@@ -898,7 +906,7 @@ export default async function HomePage() {
                   </p>
                   {a.publishedAt && (
                     <p className="mt-1 text-[10px] text-gray-400">
-                      {new Date(a.publishedAt).toLocaleDateString("ja-JP")}
+                      {new Date(a.publishedAt).toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo" })}
                     </p>
                   )}
                 </div>

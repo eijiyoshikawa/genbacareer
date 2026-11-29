@@ -10,6 +10,7 @@
  */
 
 import { auth } from "@/lib/auth"
+import { prisma, isDbUnderPressure } from "@/lib/db"
 import { getSessionIdIfExists } from "@/lib/session-id"
 import { recordJobView, extractUtmFromUrl } from "@/lib/tracking"
 import { trackEvent } from "@/lib/track"
@@ -19,7 +20,7 @@ import {
   getClientIp,
   rateLimitResponse,
 } from "@/lib/rate-limit"
-import type { NextRequest } from "next/server"
+import { after, type NextRequest } from "next/server"
 
 export const dynamic = "force-dynamic"
 export const runtime = "nodejs"
@@ -46,7 +47,11 @@ export async function POST(
   // dwell=true は「10 秒以上滞在した後の 2 回目のシグナル」を表し、閲覧ポイント付与の条件。
   let body: { referrer?: string; pageUrl?: string; dwell?: boolean } = {}
   try {
-    body = await request.json()
+    const parsedBody: unknown = await request.json()
+    // JSON の null / 配列 / 文字列が来ると body.referrer の参照で 500 になっていた
+    if (parsedBody && typeof parsedBody === "object" && !Array.isArray(parsedBody)) {
+      body = parsedBody as typeof body
+    }
   } catch {
     // body 無しでも記録は試みる
   }
@@ -63,7 +68,7 @@ export async function POST(
     ? extractUtmFromUrl(body.pageUrl)
     : { source: null, medium: null, campaign: null }
 
-  await recordJobView({
+  const recorded = await recordJobView({
     jobId: id,
     sessionId,
     userId,
@@ -71,16 +76,37 @@ export async function POST(
     userAgent: ua,
     referer,
     utm,
-  }).catch(() => {})
+  }).catch(() => false)
+
+  // 閲覧数 (人気順・ランキングの元) の加算。以前は求人詳細の描画のたびに SSR から
+  // UPDATE していたため、クローラーの巡回でも増え、接続枯渇中も 1 表示ごとに
+  // 接続待ちを 1 本積み増していた。人の閲覧として記録できたときだけ加算する
+  // (dwell は同じ閲覧の 2 回目の合図なので数えない)。
+  // 生 SQL なのは prisma.job.update だと @updatedAt まで動いてしまうため。
+  if (recorded && body.dwell !== true && !isDbUnderPressure()) {
+    await prisma.$executeRaw`UPDATE jobs SET view_count = view_count + 1 WHERE id = ${id}::uuid AND status = 'active'`.catch(
+      () => {}
+    )
+  }
 
   // ポイント制度（ログインユーザーのみ・付与失敗は握りつぶす）:
   //  - ログインボーナス（1 日 1 回）はその日の最初のアクセスで付与
   //  - 閲覧ポイントは 10 秒以上滞在した dwell シグナル時のみ付与（同一求人は 1 日 1 回・上限あり）
   if (userId) {
-    void awardDailyLoginBonus(userId).catch(() => {})
-    if (body.dwell === true) {
-      void awardJobViewPoints(userId, id).catch(() => {})
-    }
+    // レスポンス返却後に確実に走らせる (void のままだと Vercel では関数が凍結され、
+    // 付与が落ちる / トランザクションが開いたまま残ることがある)
+    const dwell = body.dwell === true
+    after(async () => {
+      await awardDailyLoginBonus(userId).catch(() => {})
+      if (!dwell) return
+      // 実在する公開中の求人だけを対象にする (適当な UUID を並べて叩くだけで
+      // 閲覧ポイントを稼げないように)
+      const job = await prisma.job
+        .findUnique({ where: { id }, select: { status: true } })
+        .catch(() => null)
+      if (job?.status !== "active") return
+      await awardJobViewPoints(userId, id).catch(() => {})
+    })
   }
 
   // 13.4 独自イベントトラッキング (AnalyticsEvent への記録)

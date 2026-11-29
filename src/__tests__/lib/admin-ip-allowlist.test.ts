@@ -45,6 +45,17 @@ describe("extractClientIp", () => {
 })
 
 describe("ipMatches", () => {
+  it("IPv6 CIDR は先頭ビットで比較する", () => {
+    expect(ipMatches("2001:db8:1234::1", "2001:db8::/32")).toBe(true)
+    expect(ipMatches("2001:db8::1", "2001:db8::/32")).toBe(true)
+    expect(ipMatches("2001:DB8:ffff:ffff::1", "2001:db8::/32")).toBe(true)
+    expect(ipMatches("2001:db9::1", "2001:db8::/32")).toBe(false)
+    expect(ipMatches("2400:4050:1:2:3:4:5:6", "2400:4050:1:2::/64")).toBe(true)
+    expect(ipMatches("2400:4050:1:3:3:4:5:6", "2400:4050:1:2::/64")).toBe(false)
+    expect(ipMatches("1.2.3.4", "2001:db8::/32")).toBe(false)
+    expect(ipMatches("not-an-ip", "2001:db8::/32")).toBe(false)
+  })
+
   it("matches exact IPv4", () => {
     expect(ipMatches("1.2.3.4", "1.2.3.4")).toBe(true)
     expect(ipMatches("1.2.3.5", "1.2.3.4")).toBe(false)

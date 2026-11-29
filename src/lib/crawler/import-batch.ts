@@ -12,7 +12,8 @@
  * @module import-batch
  */
 
-import { Prisma, PrismaClient } from "@prisma/client"
+import type { Prisma } from "@prisma/client"
+import { prisma } from "@/lib/db"
 import type { CategoryValue } from "@/lib/categories"
 import {
   cleanTitle,
@@ -60,18 +61,39 @@ interface ImportError {
 // Prisma クライアント
 // ========================================
 
+// アプリ共通のクライアント (lib/db) を使う。以前はここで素の PrismaClient を別に
+// 作っていたため、connection_limit / pool_timeout の指定が効かない 2 つ目の接続
+// プールを取り込みの関数が抱えていた (接続枯渇の一因)。
+
+/** 運営が登録した除外キーワード (/admin/blocklists) */
+type BlocklistRule = { id: string; keyword: string; scope: string }
+
 /**
- * シングルトン Prisma クライアント。
- * Next.js の Hot Reload でコネクションが増殖するのを防ぐ。
+ * 求人が除外キーワードに一致するか。一致した最初のルールを返す。
+ * scope: title | description | company | any (大文字小文字は区別しない)
  */
-const globalForPrisma = globalThis as unknown as {
-  importPrisma: PrismaClient | undefined
-}
-
-const prisma = globalForPrisma.importPrisma ?? new PrismaClient()
-
-if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.importPrisma = prisma
+export function matchBlocklist(
+  job: { title: string; description?: string | null; companyName?: string | null },
+  rules: ReadonlyArray<BlocklistRule>
+): BlocklistRule | null {
+  if (rules.length === 0) return null
+  const title = (job.title ?? "").toLowerCase()
+  const description = (job.description ?? "").toLowerCase()
+  const company = (job.companyName ?? "").toLowerCase()
+  for (const rule of rules) {
+    const kw = rule.keyword.trim().toLowerCase()
+    if (!kw) continue
+    const hit =
+      rule.scope === "title"
+        ? title.includes(kw)
+        : rule.scope === "description"
+          ? description.includes(kw)
+          : rule.scope === "company"
+            ? company.includes(kw)
+            : title.includes(kw) || description.includes(kw) || company.includes(kw)
+    if (hit) return rule
+  }
+  return null
 }
 
 // ========================================
@@ -92,7 +114,9 @@ if (process.env.NODE_ENV !== "production") {
 function toJobRecord(
   job: HelloworkJobData,
   category: CategoryValue,
-  companyId: string | null
+  companyId: string | null,
+  /** 既存行の実際の公開日 / 閲覧数 (再取り込み時)。新規は未指定 */
+  existing?: { publishedAt: Date | null; viewCount: number | null }
 ) {
   const title = cleanTitle(job.title, job.prefecture)
   const tags = extractTags(job.title, job.description, job.requirements)
@@ -120,7 +144,11 @@ function toJobRecord(
       commuteAllowance: job.commuteAllowance,
       companyFeatures: job.companyFeatures,
       businessContent: job.businessContent,
-      publishedAt: new Date(),
+      // 再取り込みでは実際の公開日を使う。毎回「今」で計算すると、公開から
+      // 何週間も経った求人が取り込みの度に新着ボーナスを得て、本当の新着より
+      // 上に並び続けていた。
+      publishedAt: existing?.publishedAt ?? new Date(),
+      viewCount: existing?.viewCount ?? undefined,
       expiresAt: job.validUntil,
     },
     null
@@ -233,6 +261,10 @@ async function upsertHelloworkCompany(
       city,
       address: job.address,
       status: "approved",
+      // 列の既定値 3 は有料プラン相当。HW 企業は 0 (src/lib/plans.ts の方針)。
+      // 省略していたため、新しく取り込まれた HW 企業の求人が「おすすめ順」で
+      // 既存の HW 企業の求人より常に上に並んでいた。
+      planTier: 0,
     },
     update: {
       // 既存レコードの prefecture/city/address は最新ジョブの値で更新
@@ -552,6 +584,11 @@ export function inferCategory(
     return constructionDriver ? "driver" : null
   }
 
+  // 製造業・その他の職種で、下のタイトル用パターンの広い語 (設計 / 塗装 / 仕上げ / 解体 /
+  // クレーン / 配線) に当たってしまうもの。タイトルが職種そのものなので、建設では
+  // 使わない複合語だけを対象外にする (機械設計→測量設計、自動車塗装→内装 等の誤分類)。
+  if (NON_CONSTRUCTION_TITLE_PATTERN.test(titleLower)) return null
+
   const patterns: Array<{ category: CategoryValue; pattern: RegExp }> = [
     { category: "civil", pattern: /土木|舗装|道路|河川|橋梁|トンネル|造成/ },
     {
@@ -562,7 +599,8 @@ export function inferCategory(
     },
     {
       category: "interior",
-      pattern: /内装|仕上げ|塗装|防水|クロス|タイル|左官/,
+      // 「ライフスタイルアドバイザー」等の「スタイル」はタイルではない。
+      pattern: /内装|仕上げ|塗装|防水|クロス|(?<!ス)タイル|左官/,
     },
     { category: "demolition", pattern: /解体|産廃|アスベスト|スクラップ/ },
     {
@@ -582,12 +620,75 @@ export function inferCategory(
     },
   ]
 
+  // 1) まずタイトルだけで判定する (タイトルは職種そのものなので広い語でも誤判定しにくい)
   for (const { category, pattern } of patterns) {
+    if (pattern.test(titleLower)) return category
+  }
+
+  // 2) タイトルで決まらない場合のみ本文を見る。本文は一般的な言い回しが多く、
+  //    広い語をそのまま当てると建設と無関係の求人が通ってしまう:
+  //      「ライフスタイルに合わせて」→ タイル / 「基礎から丁寧に教えます」→ 基礎 /
+  //      「人生設計」「自動車部品の設計」→ 設計 / 「道路沿いの工場」→ 道路
+  //    そのため本文には、建設の文脈でしか使われない語・複合語だけを当てる。
+  //    また、タイトルが建設と無関係の職種 (事務・清掃・警備・製造・倉庫 等) の場合、
+  //    本文の「建設会社での一般事務」「建築現場の警備」「空調完備の工場」といった
+  //    勤務先・職場環境の説明だけで建設職種として取り込まない。
+  if (NON_CONSTRUCTION_OCCUPATION_TITLE_PATTERN.test(titleLower)) return null
+  for (const { category, pattern } of DESCRIPTION_PATTERNS) {
     if (pattern.test(text)) return category
   }
 
   return null
 }
+
+/** タイトルに含まれていれば建設職種ではないと判断できる複合語 (製造業等)。 */
+const NON_CONSTRUCTION_TITLE_PATTERN =
+  /機械設計|回路設計|金型設計|基板設計|自動車塗装|金属塗装|縫製|クリーニング|食肉|自動車解体|天井クレーン|ハーネス/
+
+/**
+ * タイトルに建設系の語が 1 つも無く (タイトル判定を通らなかった後でのみ使う)、
+ * 職種が建設以外だとわかる語。本文だけを根拠にした取り込みを止める。
+ */
+const NON_CONSTRUCTION_OCCUPATION_TITLE_PATTERN =
+  /事務|経理|総務|受付|清掃|警備|看護|介護|保育|調理|販売|接客|製造|倉庫|検品|梱包|仕分/
+
+/**
+ * 本文 (説明文) 用のカテゴリ判定パターン。タイトル用と同じ並びだが、一般的な文章にも
+ * 現れる語 (道路 / 仕上げ / クロス / タイル / 設計 / 基礎) だけを建設の複合語に限定している。
+ * それ以外 (建設・建築・空調・配管・塗装 等) はタイトル用と同じ広さのまま。
+ */
+const DESCRIPTION_PATTERNS: Array<{ category: CategoryValue; pattern: RegExp }> = [
+  {
+    category: "civil",
+    pattern: /土木|舗装|道路工事|道路整備|道路維持|道路補修|河川|橋梁|トンネル|造成/,
+  },
+  {
+    // 「空調完備」「空調服支給」は職場環境・支給品の説明で、職種を表さない。
+    category: "electrical",
+    pattern: /電気工事|設備工事|空調(?!完備|服|あり|有り|の効いた|が効いた)|衛生設備|給排水|配管|配線|消防/,
+  },
+  {
+    category: "interior",
+    pattern: /内装|仕上げ工事|仕上工事|塗装|防水|クロス張|クロス貼|クロス職人|クロス工|(?<!ス)タイル|左官/,
+  },
+  { category: "demolition", pattern: /解体|産廃|アスベスト|スクラップ/ },
+  {
+    category: "driver",
+    pattern: /重機|建設機械|建機|クレーン|ダンプ|ショベル|ユンボ|ミキサー車|生コン|ユニック|セルフローダ|高所作業車/,
+  },
+  {
+    category: "management",
+    pattern: /施工管理|現場監督|現場代理人|工事主任|現場所長/,
+  },
+  {
+    category: "survey",
+    pattern: /測量|cad|積算|建築設計|土木設計|設備設計|構造設計|意匠設計|設計事務所|施工図/,
+  },
+  {
+    category: "construction",
+    pattern: /建設|建築|躯体|鳶|鉄筋|型枠|大工|足場|基礎工|屋根|建築板金/,
+  },
+]
 
 // ========================================
 // バッチインポート
@@ -649,16 +750,100 @@ export async function importHelloworkJobs(
   // -------------------------------------------------------
   // Step 1: 各求人を upsert
   // -------------------------------------------------------
+  // 既存行の公開日・閲覧数 (rankScore の鮮度計算用) をまとめて取得
+  const existingByHwId = new Map<
+    string,
+    { publishedAt: Date | null; viewCount: number | null }
+  >()
+  // 重複排除済み / 運営が掲載終了にした既存求人。取り込みで active に戻さない。
+  // 以前は一律 active に戻してからバッチの最後 (Step 1.5 / 1.6) で閉じ直していたため、
+  // 取り込み中の数分間は公開状態になり、途中で処理が打ち切られると公開されたまま残った。
+  const keepClosedHwIds = new Set<string>()
+  if (!dryRun && jobs.length > 0) {
+    try {
+      const rows = await prisma.job.findMany({
+        where: { helloworkId: { in: jobs.map((j) => j.helloworkId) } },
+        select: {
+          id: true,
+          helloworkId: true,
+          publishedAt: true,
+          viewCount: true,
+          dedupedTo: true,
+        },
+      })
+      const adminClosed = new Set(
+        rows.length > 0
+          ? (
+              await prisma.auditLog.findMany({
+                where: {
+                  resourceType: "job",
+                  action: "admin_close",
+                  resourceId: { in: rows.map((r) => r.id) },
+                },
+                select: { resourceId: true },
+              })
+            ).map((l) => l.resourceId)
+          : []
+      )
+      for (const r of rows) {
+        if (r.helloworkId && (r.dedupedTo || adminClosed.has(r.id))) {
+          keepClosedHwIds.add(r.helloworkId)
+        }
+        if (r.helloworkId) {
+          existingByHwId.set(r.helloworkId, {
+            publishedAt: r.publishedAt,
+            viewCount: r.viewCount,
+          })
+        }
+      }
+    } catch {
+      // 取得できなくても取り込みは続ける (従来どおり「今」で計算)
+    }
+  }
+
+  // 運営が /admin/blocklists に登録した除外キーワード。管理画面には「取り込み時に
+  // 自動で除外する」と表示していたが、取り込み側が一度も読んでおらず、登録しても
+  // 該当求人が掲載され続けていた。読めないときは除外なしで取り込みを続ける。
+  const blocklistRules: BlocklistRule[] = await prisma.blocklist
+    .findMany({
+      where: { enabled: true },
+      select: { id: true, keyword: true, scope: true },
+    })
+    .catch(() => [])
+  const blocklistHits = new Map<string, number>()
+
   for (const job of jobs) {
     try {
+      const blockedBy = matchBlocklist(job, blocklistRules)
+      if (blockedBy) {
+        blocklistHits.set(blockedBy.id, (blocklistHits.get(blockedBy.id) ?? 0) + 1)
+      }
       // 建設業 9 カテゴリのいずれにも該当しないジョブは取り込まない
-      const category = inferCategory(
-        job.title,
-        job.description,
-        job.occupationCategoryName
-      )
+      const category = blockedBy
+        ? null
+        : inferCategory(job.title, job.description, job.occupationCategoryName)
       if (category === null) {
         skipped++
+        // 以前は建設業と判定されて取り込み済みの求人が、判定の見直しや HW 側の
+        // 内容変更で対象外になった場合は掲載を終了する。スキップするだけだと
+        // 有効期限 (数週間〜数ヶ月) まで建設カテゴリのまま掲載され続けていた。
+        if (!dryRun && existingByHwId.has(job.helloworkId)) {
+          await prisma.job
+            .updateMany({
+              where: {
+                helloworkId: job.helloworkId,
+                source: "hellowork",
+                status: "active",
+              },
+              data: { status: "closed" },
+            })
+            .catch((e) =>
+              console.warn(
+                `[import-batch] 対象外になった求人の掲載終了に失敗 (${job.helloworkId}):`,
+                e instanceof Error ? e.message : e
+              )
+            )
+        }
         continue
       }
 
@@ -679,11 +864,25 @@ export async function importHelloworkJobs(
       }
 
       const companyId = await upsertHelloworkCompany(job, companyCache)
-      const data = toJobRecord(job, category, companyId)
+      const data = toJobRecord(
+        job,
+        category,
+        companyId,
+        existingByHwId.get(job.helloworkId)
+      )
+
+      // 有効期限を過ぎた求人は公開状態にしない。以前は一律 active に戻していたため、
+      // expire-jobs cron が closed にした期限切れ求人が次の取り込み (毎時) で復活し、
+      // 期限切れの validThrough を持ったまま掲載され続けていた。
+      const importStatus =
+        keepClosedHwIds.has(job.helloworkId) ||
+        (data.expiresAt && data.expiresAt.getTime() <= Date.now())
+          ? ("closed" as const)
+          : ("active" as const)
 
       const result = await prisma.job.upsert({
         where: { helloworkId: job.helloworkId },
-        create: data,
+        create: { ...data, status: importStatus },
         update: {
           title: data.title,
           category: data.category,
@@ -700,7 +899,7 @@ export async function importHelloworkJobs(
           address: data.address,
           tags: data.tags,
           rankScore: data.rankScore,
-          status: "active",
+          status: importStatus,
           expiresAt: data.expiresAt,
           // ハローワーク API 拡張フィールド
           occupationTitle: data.occupationTitle,
@@ -752,6 +951,77 @@ export async function importHelloworkJobs(
       importErrors.push({ helloworkId: job.helloworkId, message })
       console.error(
         `[import-batch] エラー: ${job.helloworkId} - ${message}`
+      )
+    }
+  }
+
+  // 除外キーワードごとの除外件数を記録 (管理画面の「除外件数」)
+  if (!dryRun) {
+    for (const [ruleId, count] of blocklistHits) {
+      await prisma.blocklist
+        .update({ where: { id: ruleId }, data: { hitCount: { increment: count } } })
+        .catch(() => {})
+    }
+  }
+
+  // -------------------------------------------------------
+  // Step 1.5: 重複排除済みの求人を再公開しない
+  // 上の upsert は既存行を一律 status="active" に戻すため、job-dedupe が
+  // closed + dedupedTo=<代表> にした重複求人が毎回の取り込みで復活し、
+  // 一覧・フィードに重複掲載されていた (詳細ページは代表へ 301)。
+  // -------------------------------------------------------
+  if (!dryRun && processedIds.size > 0) {
+    try {
+      await prisma.job.updateMany({
+        where: {
+          source: "hellowork",
+          status: "active",
+          dedupedTo: { not: null },
+          helloworkId: { in: Array.from(processedIds) },
+        },
+        data: { status: "closed" },
+      })
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : String(error)
+      console.error(
+        `[import-batch] 重複排除済み求人の再 close でエラー: ${message}`
+      )
+    }
+  }
+
+  // -------------------------------------------------------
+  // Step 1.6: 管理者が手動で掲載終了にした求人を再公開しない
+  // /admin/job-quality の「掲載終了」は status を closed にするだけなので、
+  // 上の upsert が次の取り込み (毎時) で active に戻していた。掲載終了の操作は
+  // 監査ログ (resourceType=job, action=admin_close) に残しており、それを印にする。
+  // -------------------------------------------------------
+  if (!dryRun && processedIds.size > 0) {
+    try {
+      const closedLogs = await prisma.auditLog.findMany({
+        where: { resourceType: "job", action: "admin_close" },
+        select: { resourceId: true },
+        distinct: ["resourceId"],
+        take: 5000,
+      })
+      const closedIds = closedLogs
+        .map((l) => l.resourceId)
+        .filter((v): v is string => !!v)
+      if (closedIds.length > 0) {
+        await prisma.job.updateMany({
+          where: {
+            id: { in: closedIds },
+            source: "hellowork",
+            status: "active",
+          },
+          data: { status: "closed" },
+        })
+      }
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : String(error)
+      console.error(
+        `[import-batch] 管理者が掲載終了にした求人の再 close でエラー: ${message}`
       )
     }
   }

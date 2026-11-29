@@ -45,6 +45,7 @@ const STATUS_FLOW: Record<
   },
   hired: { label: "採用", next: [] },
   rejected: { label: "不採用", next: [] },
+  withdrawn: { label: "応募取り消し", next: [] },
 }
 
 export function ApplicationActionPanel({

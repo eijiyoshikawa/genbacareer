@@ -2,12 +2,14 @@ import { type NextRequest } from "next/server"
 import { z } from "zod"
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
-import { CATEGORIES } from "@/lib/categories"
-import { requireCompanyAuth, isCompanyAuthError } from "@/lib/company-auth"
+import { CONSTRUCTION_CATEGORY_VALUES } from "@/lib/categories"
+import { requireCompanyAuth, isCompanyAuthError, getPlanExpiredError } from "@/lib/company-auth"
 import { revalidateAfterJobChange } from "@/lib/revalidate-public"
 import { computeDisplayPriority } from "@/lib/job-display-priority"
 
-const VALID_CATEGORIES = CATEGORIES.map((c) => c.value)
+// 建設業カテゴリのみ受け付ける。「その他 (other)」は公開一覧・サイトマップに出ないのに
+// /jobs/{id} では公開されてしまうため、API でも弾く (投稿フォームの選択肢にも無い)。
+const VALID_CATEGORIES: readonly string[] = CONSTRUCTION_CATEGORY_VALUES
 
 const jobSchema = z.object({
   title: z.string().min(1).max(200),
@@ -16,8 +18,8 @@ const jobSchema = z.object({
   employmentType: z.enum(["full_time", "part_time", "contract"]).nullable().optional(),
   description: z.string().nullable().optional(),
   requirements: z.string().nullable().optional(),
-  salaryMin: z.number().int().min(0).nullable().optional(),
-  salaryMax: z.number().int().min(0).nullable().optional(),
+  salaryMin: z.number().int().min(0).max(100_000_000).nullable().optional(),
+  salaryMax: z.number().int().min(0).max(100_000_000).nullable().optional(),
   salaryType: z.enum(["monthly", "hourly", "annual"]).nullable().optional(),
   prefecture: z.string().min(1).max(10),
   city: z.string().max(50).nullable().optional(),
@@ -49,7 +51,7 @@ export async function GET(request: NextRequest) {
   }
 
   const { searchParams } = request.nextUrl
-  const page = Math.max(1, Number(searchParams.get("page")) || 1)
+  const page = Math.min(10_000, Math.max(1, Math.trunc(Number(searchParams.get("page"))) || 1))
   const perPage = 20
   const status = searchParams.get("status")
 
@@ -100,6 +102,25 @@ export async function POST(request: NextRequest) {
       { error: `無効なカテゴリです。有効な値: ${VALID_CATEGORIES.join(", ")}` },
       { status: 400 }
     )
+  }
+
+  if (
+    data.salaryMin != null &&
+    data.salaryMax != null &&
+    data.salaryMax > 0 &&
+    data.salaryMin > data.salaryMax
+  ) {
+    return Response.json(
+      { error: "給与の下限は上限以下で入力してください" },
+      { status: 400 }
+    )
+  }
+
+  if (data.status === "active") {
+    const planExpired = await getPlanExpiredError(ctx.companyId)
+    if (planExpired) {
+      return Response.json({ error: planExpired, code: "PLAN_EXPIRED" }, { status: 403 })
+    }
   }
 
   const job = await prisma.job.create({

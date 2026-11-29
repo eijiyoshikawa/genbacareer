@@ -57,9 +57,12 @@ export default async function ScoutsInboxPage() {
     )
   }
 
-  const scouts = await prisma.scoutMessage.findMany({
+  const rawScouts = await prisma.scoutMessage.findMany({
     where: { userId },
-    orderBy: [{ status: "asc" }, { sentAt: "desc" }],
+    // 新しい順に取る。以前は status の昇順 (declined → expired → read → sent) で
+    // 100 件に切っていたため、辞退・期限切れが 100 件たまると未読のスカウトが
+    // 1 件も表示されなくなった。
+    orderBy: { sentAt: "desc" },
     take: 100,
     select: {
       id: true,
@@ -71,6 +74,14 @@ export default async function ScoutsInboxPage() {
       company: { select: { id: true, name: true, logoUrl: true } },
     },
   })
+
+  // 期限の反映は日次 cron なので、期限を過ぎたものは cron 前でも期限切れとして並べる
+  const now = new Date()
+  const scouts = rawScouts.map((s) =>
+    (s.status === "sent" || s.status === "read") && s.expiresAt <= now
+      ? { ...s, status: "expired" }
+      : s
+  )
 
   const active = scouts.filter((s) => s.status === "sent" || s.status === "read")
   const past = scouts.filter((s) => s.status === "expired" || s.status === "declined")
@@ -200,8 +211,12 @@ export default async function ScoutsInboxPage() {
 }
 
 function formatDate(d: Date): string {
-  return `${d.getFullYear()}/${(d.getMonth() + 1).toString().padStart(2, "0")}/${d
-    .getDate()
-    .toString()
-    .padStart(2, "0")}`
+  // サーバー (UTC) でレンダリングされるため JST を明示する。指定しないと
+  // 0:00〜8:59 JST の日時が前日の日付で表示される。
+  return d.toLocaleDateString("ja-JP", {
+    timeZone: "Asia/Tokyo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  })
 }

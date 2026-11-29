@@ -15,6 +15,7 @@ import {
   Mail,
 } from "lucide-react"
 import { Suspense } from "react"
+import { after } from "next/server"
 import type { Metadata } from "next"
 import { getRecommendedJobs } from "@/lib/job-recommendations"
 import { JobCard } from "@/components/jobs/job-card"
@@ -25,6 +26,7 @@ import { LineLinkBanner } from "@/components/mypage/line-link-banner"
 import { LineInAppNotice } from "@/components/line-inapp-notice"
 import { isScoutEnabled } from "@/lib/feature-flags"
 import { awardDailyLoginBonus } from "@/lib/points"
+import { isValidUuid } from "@/lib/uuid"
 
 export const metadata: Metadata = {
   title: "マイページ",
@@ -37,9 +39,15 @@ export default async function MyPage({
 }) {
   const session = await auth()
   if (!session?.user?.id) redirect("/login")
+  // 管理者セッション (id="admin") は users の UUID ではないため、そのまま
+  // 引くと DB エラーで 500 になる。求職者用ページなので管理画面へ戻す。
+  if (!isValidUuid(session.user.id)) redirect("/admin")
 
   // ポイント制度: その日最初のマイページ訪問でログインボーナス（1 日 1 回・冪等）。
-  void awardDailyLoginBonus(session.user.id).catch(() => {})
+  // after() で応答後に実行する (void の投げっぱなしだと、Vercel では応答と同時に
+  // 関数が凍結され、行ロックを取ったトランザクションが途中で止まることがある)。
+  const bonusUserId = session.user.id
+  after(() => awardDailyLoginBonus(bonusUserId).catch(() => {}))
 
   const linkStatus = (await searchParams)?.line_link
 
@@ -57,6 +65,8 @@ export default async function MyPage({
       desiredCategories: true,
       desiredSalaryMin: true,
       resumeUrl: true,
+      resume: { select: { id: true } },
+      _count: { select: { uploadedFiles: true } },
       emailVerified: true,
       lineUserId: true,
       createdAt: true,
@@ -65,7 +75,14 @@ export default async function MyPage({
 
   if (!user) redirect("/login")
 
-  const completion = calcProfileCompletion(user)
+  // User.resumeUrl はどこからも書き込まれないため、これだけで判定すると履歴書を
+  // 作成 / アップロード済みでも完了率が 65% から上がらなかった。実データで判定する。
+  const completion = calcProfileCompletion({
+    ...user,
+    resumeUrl:
+      user.resumeUrl ??
+      (user.resume || user._count.uploadedFiles > 0 ? "registered" : null),
+  })
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-8 sm:px-6 lg:px-8">
@@ -107,7 +124,7 @@ export default async function MyPage({
           <div>
             <dt className="text-xs text-gray-500">登録日</dt>
             <dd className="text-sm text-gray-900">
-              {user.createdAt.toLocaleDateString("ja-JP")}
+              {user.createdAt.toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo" })}
             </dd>
           </div>
         </dl>

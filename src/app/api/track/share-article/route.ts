@@ -27,7 +27,11 @@ export async function POST(request: NextRequest) {
 
   let body: { articleId?: string; channel?: string } = {}
   try {
-    body = await request.json()
+    // JSON の null や配列が来ても body.articleId の参照で落ちないようにする
+    const parsed: unknown = await request.json()
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      body = parsed as { articleId?: string; channel?: string }
+    }
   } catch {
     // ignore
   }

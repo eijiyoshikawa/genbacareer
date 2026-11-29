@@ -7,6 +7,7 @@
 
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
+import { isValidUuid } from "@/lib/uuid"
 import { redirect, notFound } from "next/navigation"
 import Link from "next/link"
 import { ArrowLeft, Building2, MapPin, Briefcase, Clock } from "lucide-react"
@@ -29,6 +30,7 @@ export default async function ScoutDetailPage({ params }: Props) {
   if (!session?.user) redirect("/login")
   const userId = (session.user as { id?: string }).id
   if (!userId) redirect("/login")
+  if (!isValidUuid(id)) notFound()
 
   const scout = await prisma.scoutMessage.findUnique({
     where: { id },
@@ -64,17 +66,21 @@ export default async function ScoutDetailPage({ params }: Props) {
   if (!scout || scout.userId !== userId) notFound()
 
   // 未読 → 既読を自動更新 (期限切れ / 辞退済みは変更しない)
-  if (scout.status === "sent") {
-    await prisma.scoutMessage.update({
-      where: { id: scout.id },
+  // 期限の反映は日次 cron (expire-scouts) なので、期限を過ぎてから cron が走るまでの間も
+  // 期限切れとして扱う (既読化もしない)
+  const pastExpiry = scout.expiresAt <= new Date()
+  if (scout.status === "sent" && !pastExpiry) {
+    await prisma.scoutMessage.updateMany({
+      where: { id: scout.id, status: "sent" },
       data: { status: "read", readAt: new Date() },
     })
     scout.status = "read"
   }
 
-  const isActive = scout.status === "sent" || scout.status === "read"
-  const isExpired = scout.status === "expired"
   const isDeclined = scout.status === "declined"
+  const isExpired = scout.status === "expired" || (pastExpiry && !isDeclined)
+  const isActive =
+    !isExpired && (scout.status === "sent" || scout.status === "read")
   const canApply = isActive && scout.job?.status === "active"
 
   return (
@@ -180,8 +186,12 @@ export default async function ScoutDetailPage({ params }: Props) {
 }
 
 function formatDate(d: Date): string {
-  const y = d.getFullYear()
-  const m = (d.getMonth() + 1).toString().padStart(2, "0")
-  const day = d.getDate().toString().padStart(2, "0")
-  return `${y}/${m}/${day}`
+  // サーバー (UTC) でレンダリングされるため JST を明示する。指定しないと
+  // 0:00〜8:59 JST の日時が前日の日付で表示される。
+  return d.toLocaleDateString("ja-JP", {
+    timeZone: "Asia/Tokyo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  })
 }

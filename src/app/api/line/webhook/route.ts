@@ -157,9 +157,12 @@ async function tryAutoBind(
         createdAt: { gte: since },
         OR: [
           ...(phoneLast8s.length > 0
-            ? phoneLast8s.map((tail) => ({
-                phone: { endsWith: tail },
-              }))
+            ? // 応募フォームは "090-1234-5678" 形式でも保存されるため、
+              // 数字のみの末尾 8 桁に加えてハイフン入りの末尾も照合する。
+              phoneLast8s.flatMap((tail) => [
+                { phone: { endsWith: tail } },
+                { phone: { endsWith: `${tail.slice(0, 4)}-${tail.slice(4)}` } },
+              ])
             : []),
           ...(emailCandidates.length > 0
             ? [{ email: { in: emailCandidates } }]
@@ -179,6 +182,20 @@ async function tryAutoBind(
   if (candidates.length === 0) return null
   const lead = candidates[0]
 
+  // この LINE アカウントが配信停止を希望済みか。停止の記録はフォロワー用の行にしか
+  // 無いことがあり、下でその行を消すと記録ごと失われて、紐付けた応募の行
+  // (配信停止なし) を通じて次の一斉配信が届いてしまっていた。紐付け先へ引き継ぐ。
+  // 確認できないときは紐付けない (停止の記録を消すより、次の機会に回す)。
+  let priorOptOut: { optedOutAt: Date | null; optedOutSource: string | null } | null
+  try {
+    priorOptOut = await prisma.lineLead.findFirst({
+      where: { lineUserId: userId, optedOut: true },
+      select: { optedOutAt: true, optedOutSource: true },
+    })
+  } catch {
+    return null
+  }
+
   try {
     await prisma.lineLead.update({
       where: { id: lead.id },
@@ -186,6 +203,13 @@ async function tryAutoBind(
         lineUserId: userId,
         lineDisplayName: displayName,
         status: "line_added",
+        ...(priorOptOut
+          ? {
+              optedOut: true,
+              optedOutAt: priorOptOut.optedOutAt ?? new Date(),
+              optedOutSource: priorOptOut.optedOutSource ?? "webhook",
+            }
+          : {}),
       },
     })
   } catch {
@@ -274,6 +298,11 @@ async function captureFollowerOnFollow(
         `[line.webhook] follower create failed: ${e instanceof Error ? e.message : e}`
       )
     )
+}
+
+/** 応募フォームの定型文 (src/lib/line.ts の buildLineMessage) かどうか。 */
+function isApplyMessage(input: string): boolean {
+  return input.includes("【応募希望】") || /求人ID[:：]/.test(input)
 }
 
 function autoReplyText(input: string): string | null {
@@ -419,18 +448,31 @@ async function handleEvent(ev: LineEvent): Promise<void> {
       if (userId) {
         const bound = await tryAutoBind(userId, profile?.displayName ?? null, text)
         if (bound) {
+          // 電話番号下 8 桁 / メール一致だけで bind しており本人確認はしていないため、
+          // 応募者名・求人名を返信に含めると第三者への PII 漏えいになる。
+          // 紐付け成功の事実だけを伝える。
           const msg = [
-            `${bound.leadName} さん、応募内容と紐付けました🎉`,
-            "",
-            bound.jobTitle ? `▼ 応募求人\n${bound.jobTitle}` : "",
+            "応募内容と紐付けました🎉",
             "",
             "担当者より 1 営業日以内にこの LINE トークでご連絡いたします。",
-          ]
-            .filter(Boolean)
-            .join("\n")
+          ].join("\n")
           await replyMessage(ev.replyToken, [{ type: "text", text: msg }])
           return
         }
+      }
+
+      // 応募フォームから送られる定型文 (buildLineMessage) への受付返信。
+      // 定型文には必ず「求人」が含まれるため、以前は下の FAQ に一致して
+      // 「最新の求人はこちら」と返しており、応募した人に受付の返事が届かなかった。
+      if (isApplyMessage(text)) {
+        const msg = [
+          "応募のご希望を受け付けました。ありがとうございます。",
+          "",
+          "担当者より 1 営業日以内にこの LINE トークでご連絡いたします。",
+          "お名前・ご連絡先がまだの場合は、このトークにお送りください。",
+        ].join("\n")
+        await replyMessage(ev.replyToken, [{ type: "text", text: msg }])
+        return
       }
 
       // FAQ パターン応答（キーワード）

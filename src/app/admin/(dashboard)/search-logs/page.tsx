@@ -1,3 +1,4 @@
+import { requireAdminPage } from "@/lib/admin-page-auth"
 import { prisma } from "@/lib/db"
 
 /**
@@ -10,6 +11,7 @@ import { prisma } from "@/lib/db"
 export const dynamic = "force-dynamic"
 
 export default async function SearchLogsPage() {
+  await requireAdminPage()
   const now = new Date()
   const d1 = new Date(now.getTime() - 24 * 60 * 60 * 1000)
   const d7 = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000)
@@ -198,7 +200,7 @@ export default async function SearchLogsPage() {
               {recent.map((r) => (
                 <tr key={r.id} className="hover:bg-gray-50">
                   <td className="px-3 py-2 text-xs text-gray-500 whitespace-nowrap">
-                    {r.createdAt.toLocaleString("ja-JP", {
+                    {r.createdAt.toLocaleString("ja-JP", { timeZone: "Asia/Tokyo",
                       month: "2-digit",
                       day: "2-digit",
                       hour: "2-digit",

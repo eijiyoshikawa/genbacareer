@@ -26,9 +26,12 @@ import {
   GuestSignupCta,
   GuestTrialBanner,
 } from "@/components/jobs/guest-signup-cta"
-import { GUEST_LIMIT } from "@/lib/guest-job-access"
+import { GUEST_CACHE_SECONDS, GUEST_LIMIT } from "@/lib/guest-job-access"
+import { cachedQuery } from "@/lib/cached-query"
 import { logSearch } from "@/lib/search-log"
 import { trackEvent } from "@/lib/track"
+import { isLikelyBot } from "@/lib/tracking"
+import { headers } from "next/headers"
 import type { Metadata } from "next"
 
 type Props = {
@@ -93,10 +96,14 @@ const DATE_WITHIN_OPTIONS = [
 
 const MAN_YEN = 10_000
 
+/** 検索語・地域などの自由入力パラメータの最大文字数。超えた分は切り捨てる。 */
+const SEARCH_PARAM_MAX = 60
+const TRUNCATED_PARAMS = new Set(["q", "prefecture", "city", "employment_type"])
+
 export async function generateMetadata({
   searchParams,
 }: Props): Promise<Metadata> {
-  const params = await searchParams
+  const params = firstValues(await searchParams)
   const parts: string[] = []
   if (params.prefecture) parts.push(params.prefecture)
   if (params.city) parts.push(params.city)
@@ -119,7 +126,9 @@ export async function generateMetadata({
 }
 
 export default async function JobsPage({ searchParams }: Props) {
-  const params = await searchParams
+  // ?q=a&q=b のように同じキーが重複すると値が配列で届き、Prisma の where に
+  // そのまま渡って 500 になる。先頭の値だけを採用する。
+  const params = firstValues(await searchParams)
 
   // 保存検索ボタン用にログイン状態だけ拾う（fail-safe）
   const session = await auth().catch(() => null)
@@ -139,7 +148,8 @@ export default async function JobsPage({ searchParams }: Props) {
 
   // 未登録ユーザーには「お試し検索」として上位 GUEST_LIMIT 件のみ。
   // ページネーションも無効化し、`page` パラメータは無視する。
-  const rawPage = Math.max(1, Number(params.page ?? "1"))
+  const parsedPage = Number.parseInt(params.page ?? "", 10)
+  const rawPage = Number.isFinite(parsedPage) ? Math.min(10000, Math.max(1, parsedPage)) : 1
   const page = loggedIn ? rawPage : 1
   const limit = loggedIn ? 20 : GUEST_LIMIT
 
@@ -170,10 +180,26 @@ export default async function JobsPage({ searchParams }: Props) {
       : undefined
 
   // こだわり条件（複数選択・カンマ区切り）。許可リスト(label)のみ採用。
-  const conditionList = (params.conditions ?? "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter((s) => CONDITION_OPTIONS.includes(s))
+  // 保存した検索条件のリンク (/jobs?tags=…) はタグの表記で届く。こだわり条件の
+  // ラベルへ戻して同じ絞り込みにする (以前は tags を読まず、絞り込みなしで表示していた)。
+  const savedTags = new Set(
+    (params.tags ?? "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+  )
+  const conditionsFromTags = CONDITION_DEFS.filter((c) =>
+    c.tags.some((t) => savedTags.has(t))
+  ).map((c) => c.label)
+  const conditionList = Array.from(
+    new Set([
+      ...(params.conditions ?? "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter((s) => CONDITION_OPTIONS.includes(s)),
+      ...conditionsFromTags,
+    ])
+  )
   // 表記ゆれを吸収したタグ候補に展開（hasSome で OR 一致）
   const conditionTagVariants = Array.from(
     new Set(conditionList.flatMap((l) => CONDITION_TAGMAP.get(l) ?? [l]))
@@ -198,16 +224,31 @@ export default async function JobsPage({ searchParams }: Props) {
         { description: { contains: params.q, mode: "insensitive" as const } },
       ],
     }),
-    // 17.3 ブロック企業除外
-    ...(blockedCompanyIds.length > 0 && {
-      companyId: { notIn: blockedCompanyIds },
-    }),
-    // 17.3 NG キーワード除外: title/description のいずれにも含まれない
-    ...(blockedKeywords.length > 0 && {
-      AND: blockedKeywords.map((kw) => ({
-        title: { not: { contains: kw, mode: "insensitive" as const } },
-        description: { not: { contains: kw, mode: "insensitive" as const } },
-      })),
+    // 17.3 ブロック企業除外 / NG キーワード除外
+    ...((blockedCompanyIds.length > 0 || blockedKeywords.length > 0) && {
+      AND: [
+        // companyId が NULL の求人 (企業未紐付けのハローワーク求人) は `NOT IN` が
+        // NULL になり丸ごと除外されてしまうため、NULL を明示的に許可する
+        ...(blockedCompanyIds.length > 0
+          ? [
+              {
+                OR: [
+                  { companyId: null },
+                  { companyId: { notIn: blockedCompanyIds } },
+                ],
+              },
+            ]
+          : []),
+        // title/description のいずれにも含まれない
+        ...blockedKeywords.map((kw) => ({
+          title: { not: { contains: kw, mode: "insensitive" as const } },
+          // description が NULL の求人も同じ理由で NULL を明示的に許可する
+          OR: [
+            { description: null },
+            { description: { not: { contains: kw, mode: "insensitive" as const } } },
+          ],
+        })),
+      ],
     }),
   }
 
@@ -215,34 +256,15 @@ export default async function JobsPage({ searchParams }: Props) {
 
   // 検索クエリがあり、デフォルトの「おすすめ順」の場合は pg_trgm で類似度順に並べる
   // こだわり条件選択時は fuzzy を使わず Prisma where で正確に絞る
+  // ブロック企業 / NG キーワードを設定している求職者も fuzzy を使わない: fuzzy の
+  // SQL はこれらの除外条件を持たず、キーワード検索した時だけブロックした企業の
+  // 求人が表示されていた。
   const useFuzzy =
-    !!params.q && sort === "recommended" && conditionList.length === 0
-  let fuzzyIds: string[] | null = null
-  if (useFuzzy) {
-    const { fuzzySearchJobs } = await import("@/lib/job-search")
-    const rows = await fuzzySearchJobs({
-      q: params.q!,
-      prefecture: params.prefecture,
-      city: params.city,
-      category: params.category,
-      employmentType: params.employment_type,
-      source: params.source,
-      salaryMin: salaryMinYen ?? undefined,
-      salaryMax: salaryMaxYen ?? undefined,
-      publishedSince: dateWithinThreshold ?? undefined,
-      hasVideo:
-        snsFilter === "with"
-          ? true
-          : snsFilter === "without"
-            ? false
-            : undefined,
-      limit: limit * 5, // 後でページング切り出すため多めに取得
-    })
-    if (rows && rows.length > 0) {
-      fuzzyIds = rows.map((r) => r.id)
-    }
-  }
-
+    !!params.q &&
+    sort === "recommended" &&
+    conditionList.length === 0 &&
+    blockedCompanyIds.length === 0 &&
+    blockedKeywords.length === 0
   // 一覧表示用の最小カラムのみ select。Job.description (長文) や
   // company.gbizData (大きな JSON) など重いカラムは取得しない。
   const jobListSelect = {
@@ -275,34 +297,115 @@ export default async function JobsPage({ searchParams }: Props) {
     },
   } as const
 
-  const [jobs, total] = await Promise.all([
-    fuzzyIds
-      ? prisma.job
-          .findMany({
-            where: { id: { in: fuzzyIds } },
+  const loadJobs = async () => {
+    let fuzzyIds: string[] | null = null
+    let fuzzyTotal: number | null = null
+    if (useFuzzy) {
+      const { fuzzySearchJobsPage } = await import("@/lib/job-search")
+      // ページ取得と件数取得を 1 回の走査で行う (類似度計算は全件走査になり、
+      // 別々に流すと同じ重いクエリが 2 本並列に走っていた)。
+      const result = await fuzzySearchJobsPage({
+        q: params.q!,
+        prefecture: params.prefecture,
+        city: params.city,
+        category: params.category,
+        employmentType: params.employment_type,
+        // 検証後の値を渡す (キャッシュキーと同じ)。生の値だと ?source=x のような
+        // 不正値で結果が空になり、その代替結果が正規の検索と同じキーに保存されていた
+        source:
+          "source" in sourceFilter && typeof sourceFilter.source === "string"
+            ? sourceFilter.source
+            : undefined,
+        salaryMin: salaryMinYen ?? undefined,
+        salaryMax: salaryMaxYen ?? undefined,
+        publishedSince: dateWithinThreshold ?? undefined,
+        hasVideo:
+          snsFilter === "with"
+            ? true
+            : snsFilter === "without"
+              ? false
+              : undefined,
+        limit,
+        offset: (page - 1) * limit,
+      })
+      if (result) {
+        if (result.ids.length > 0) {
+          fuzzyIds = result.ids
+          fuzzyTotal = result.total
+        } else if (result.total > 0) {
+          // 範囲外のページ (ヒットはあるがこのページには無い): ILIKE に
+          // フォールバックすると別の並び順の結果が出てしまうので空で返す。
+          return { jobs: [], total: result.total }
+        } else {
+          // 0 件。あいまい検索は下の ILIKE と同じ条件 (タイトル・本文の部分一致) を
+          // 含むので、ここで 0 件ならフォールバックも必ず 0 件になる。以前は
+          // そのまま進んで本文の ILIKE 全件走査をさらに 2 本 (一覧・件数) 走らせており、
+          // 当たらない語を次々に投げるだけで接続を埋められた。
+          return { jobs: [], total: 0 }
+        }
+      }
+    }
+
+    const [jobs, total] = await Promise.all([
+      fuzzyIds
+        ? prisma.job
+            .findMany({
+              where: { id: { in: fuzzyIds } },
+              select: jobListSelect,
+            })
+            // fuzzy で返ってきた id 順（類似度順）を維持
+            .then((rows) => {
+              const order = new Map(fuzzyIds!.map((id, i) => [id, i]))
+              return rows.sort(
+                (a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0)
+              )
+            })
+        : prisma.job.findMany({
+            where,
+            orderBy,
+            skip: (page - 1) * limit,
+            take: limit,
             select: jobListSelect,
-          })
-          // fuzzy で返ってきた id 順を維持
-          .then((rows) => {
-            const order = new Map(fuzzyIds!.map((id, i) => [id, i]))
-            return rows.sort(
-              (a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0)
-            )
-          })
-          .then((rows) =>
-            rows.slice((page - 1) * limit, (page - 1) * limit + limit)
-          )
-      : prisma.job.findMany({
-          where,
-          orderBy,
-          skip: (page - 1) * limit,
-          take: limit,
-          select: jobListSelect,
-        }),
-    fuzzyIds
-      ? Promise.resolve(fuzzyIds.length)
-      : prisma.job.count({ where }),
+          }),
+      // fuzzyIds が null の場合（未検索 or pg_trgm 失敗によるフォールバック）は
+      // 上の jobs 側と同じく通常の Prisma count を使う。
+      fuzzyIds
+        ? Promise.resolve(fuzzyTotal ?? fuzzyIds.length)
+        : prisma.job.count({ where }),
+    ])
+    return { jobs, total }
+  }
+
+  // 未ログイン (ゲスト) の一覧は誰が見ても同じ結果なので短時間キャッシュする。
+  // おすすめ順は companies との JOIN + 全掲載求人のソートで重く、同時アクセスが
+  // 集中すると pooler の接続が枯渇してサイト全体がエラーになっていた (2026-11-22)。
+  // ログイン中はブロック設定・ページ送りがあるためキャッシュしない。
+  // キャッシュ経由の publishedAt は文字列で返る (JobCard は両方を受け付ける)。
+  const guestCacheKey = JSON.stringify([
+    params.prefecture ?? "",
+    params.city ?? "",
+    // category / source は検証後の値を使う (不正値は無視されて同じ SQL になるので、
+    // 生の値をキーにすると値を変えるだけでキャッシュを素通りできた)
+    typeof categoryFilter.category === "string" ? categoryFilter.category : "",
+    "source" in sourceFilter ? sourceFilter.source ?? "" : "",
+    params.employment_type ?? "",
+    salaryMinYen,
+    salaryMaxYen,
+    snsFilter ?? "",
+    // 並び順・重複だけが違う指定 (A,B / B,A / A,A) を同じキーにまとめる
+    Array.from(new Set(conditionList)).sort(),
+    dateWithinDays,
+    params.q ?? "",
+    sort,
   ])
+  const { jobs, total } =
+    !loggedIn
+      ? await cachedQuery(
+          ["guest-jobs-list", guestCacheKey],
+          GUEST_CACHE_SECONDS,
+          loadJobs
+        )
+      : await loadJobs()
 
   // ログイン中ならお気に入り Set を取得（カードの星表示用）
   const favoriteIds = loggedIn
@@ -323,8 +426,12 @@ export default async function JobsPage({ searchParams }: Props) {
 
   const totalPages = Math.ceil(total / limit)
 
+  // 検索ログは人の検索だけ記録する。クローラーの巡回でも 1 表示ごとに 1〜2 件の
+  // INSERT が走り、キャッシュで読み取りが 0 本でも接続を使っていた。
+  const isBot = isLikelyBot((await headers()).get("user-agent"))
+
   // C3: 検索クエリと結果件数をログに記録 (fire-and-forget)
-  logSearch({
+  if (!isBot) logSearch({
     query: params.q,
     prefecture: params.prefecture,
     category: params.category,
@@ -332,14 +439,14 @@ export default async function JobsPage({ searchParams }: Props) {
   })
 
   // 13.4 独自イベントトラッキング（同じデータを AnalyticsEvent にも記録）
-  void trackEvent({
+  if (!isBot) void trackEvent({
     name: "search",
     payload: {
       query: params.q ?? null,
       prefecture: params.prefecture ?? null,
       category: params.category ?? null,
-      employmentType: params.employmentType ?? null,
-      salaryMin: params.salaryMin ?? null,
+      employmentType: params.employment_type ?? null,
+      salaryMin: params.salary_min ?? null,
       resultCount: total,
     },
   })
@@ -403,7 +510,7 @@ export default async function JobsPage({ searchParams }: Props) {
             <form action="/jobs">
               {/* Preserve keyword if set */}
               {params.q && <input type="hidden" name="q" value={params.q} />}
-              {params.sort && params.sort !== "newest" && (
+              {params.sort && params.sort !== "recommended" && (
                 <input type="hidden" name="sort" value={params.sort} />
               )}
 
@@ -578,6 +685,10 @@ export default async function JobsPage({ searchParams }: Props) {
                   employmentType={params.employment_type}
                   salaryMin={salaryMinYen ?? undefined}
                   source={params.source}
+                  // こだわり条件も保存する。以前は渡しておらず、こだわり条件だけで
+                  // 絞って保存すると条件なしの検索として登録され、全国の新着求人が
+                  // すべて通知されていた。
+                  tags={conditionTagVariants.slice(0, 20)}
                 />
               )}
               <SortLink params={params} sort={sort} />
@@ -668,7 +779,8 @@ function buildOrderBy(sort: string) {
 function parseManYenToYen(raw: string | undefined): number | null {
   if (!raw) return null
   const n = Number(raw)
-  if (!Number.isFinite(n) || n <= 0) return null
+  // 上限なしだと ×10,000 で INT4 を超え、Prisma が拒否して 500 になる (例: salary_min=999999999)
+  if (!Number.isFinite(n) || n <= 0 || n > 100_000) return null
   return Math.floor(n * MAN_YEN)
 }
 
@@ -755,7 +867,9 @@ function SortLink({
       if (k === "sort" || k === "page") continue
       if (v) sp.set(k, v)
     }
-    if (next !== "newest") sp.set("sort", next)
+    // 既定は「おすすめ順」。既定以外を選んだときだけ sort を付ける
+    // (以前は newest を省略していたため「新着順」を選んでもおすすめ順に戻っていた)
+    if (next !== "recommended") sp.set("sort", next)
     return sp.toString() ? `/jobs?${sp.toString()}` : "/jobs"
   }
   return (
@@ -820,4 +934,23 @@ function salaryRangeLabel(min: string | undefined, max: string | undefined): str
   if (min) return `月給 ${min}万円〜`
   if (max) return `月給 〜${max}万円`
   return "月給"
+}
+
+function firstValues(
+  raw: Record<string, string | string[] | undefined>,
+): Record<string, string | undefined> {
+  const out: Record<string, string | undefined> = {}
+  for (const [k, v] of Object.entries(raw)) {
+    const first = Array.isArray(v) ? v[0] : v
+    // NUL 文字 (%00) は Postgres が拒否して 500 になるため取り除く
+    const cleaned = first?.replace(/\u0000/g, "")
+    // 検索語などの文字数を抑える。極端に長い値は ILIKE / 類似度計算を重くするうえ、
+    // 以前はキャッシュキーが長すぎるという理由でゲストのキャッシュを素通りしていた
+    // (= 一番重い経路が毎回 DB に行っていた)。
+    out[k] =
+      cleaned && TRUNCATED_PARAMS.has(k) && cleaned.length > SEARCH_PARAM_MAX
+        ? cleaned.slice(0, SEARCH_PARAM_MAX)
+        : cleaned
+  }
+  return out
 }

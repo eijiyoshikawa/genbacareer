@@ -15,6 +15,8 @@ import { type NextRequest } from "next/server"
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { isLeadStatus } from "@/lib/line-lead-status"
+import { csvEscape } from "@/lib/csv"
+import { getLeadAdminNotes } from "@/lib/line-lead-admin-notes"
 
 export const dynamic = "force-dynamic"
 
@@ -27,15 +29,6 @@ async function requireAdmin() {
 }
 
 // CSV フィールド エスケープ: ダブルクォート / カンマ / 改行を含む値を "" で囲み内部の " は "" に変換
-function csvEscape(value: string | number | null | undefined): string {
-  if (value === null || value === undefined) return ""
-  const s = String(value)
-  if (/[",\r\n]/.test(s)) {
-    return `"${s.replace(/"/g, '""')}"`
-  }
-  return s
-}
-
 const HEADERS = [
   "id",
   "作成日時",
@@ -53,7 +46,8 @@ const HEADERS = [
   "UTM source",
   "UTM medium",
   "UTM campaign",
-  "メモ",
+  "応募者メッセージ",
+  "運用メモ",
 ]
 
 export async function GET(request: NextRequest) {
@@ -114,6 +108,8 @@ export async function GET(request: NextRequest) {
     },
   })
 
+  const adminNotes = await getLeadAdminNotes(leads.map((l) => l.id))
+
   const rows: string[] = [HEADERS.map(csvEscape).join(",")]
   for (const l of leads) {
     rows.push(
@@ -135,6 +131,7 @@ export async function GET(request: NextRequest) {
         l.utmMedium ?? "",
         l.utmCampaign ?? "",
         l.notes ?? "",
+        adminNotes.get(l.id) ?? "",
       ]
         .map(csvEscape)
         .join(",")

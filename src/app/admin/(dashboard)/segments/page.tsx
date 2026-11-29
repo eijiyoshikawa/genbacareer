@@ -1,3 +1,4 @@
+import { requireAdminPage } from "@/lib/admin-page-auth"
 import { prisma } from "@/lib/db"
 import { Send } from "lucide-react"
 import type { Metadata } from "next"
@@ -10,6 +11,7 @@ export const metadata: Metadata = {
 }
 
 export default async function SegmentsPage() {
+  await requireAdminPage()
   // UTM source 一覧 + 直近 broadcast ログを並列取得
   const [utmSources, recentLogs] = await Promise.all([
     prisma.lineLead
@@ -74,7 +76,7 @@ export default async function SegmentsPage() {
               {recentLogs.map((log) => (
                 <tr key={log.id} className="border-b text-xs">
                   <td className="py-2 text-gray-600">
-                    {new Date(log.createdAt).toLocaleString("ja-JP", {
+                    {new Date(log.createdAt).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo",
                       month: "numeric",
                       day: "numeric",
                       hour: "2-digit",

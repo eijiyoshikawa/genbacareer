@@ -57,7 +57,8 @@ export default async function ApplicationsPage({ searchParams }: Props) {
   if (!session?.user?.id) redirect("/login")
 
   const params = await searchParams
-  const page = Math.max(1, Number(params.page ?? "1"))
+  const parsedPage = Number.parseInt(params.page ?? "", 10)
+  const page = Number.isFinite(parsedPage) ? Math.min(10000, Math.max(1, parsedPage)) : 1
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-8 sm:px-6 lg:px-8">
@@ -100,6 +101,9 @@ async function ApplicationsList({
         id: true,
         status: true,
         createdAt: true,
+        interviewAt: true,
+        interviewVenue: true,
+        interviewUrl: true,
         job: {
           select: {
             id: true,
@@ -148,9 +152,18 @@ async function ApplicationsList({
               className: "bg-gray-100 text-gray-700",
             }
 
+            // 企業が登録した面接の予定。選考が終わった応募 (不採用・取り消し) には出さない。
+            const showInterview =
+              !!app.interviewAt &&
+              ["interview", "offered", "hired"].includes(app.status)
+            const interviewUrl =
+              app.interviewUrl && /^https?:\/\//i.test(app.interviewUrl)
+                ? app.interviewUrl
+                : null
+
             return (
+              <div key={app.id}>
               <Link
-                key={app.id}
                 href={`/jobs/${app.job.id}`}
                 className="block border bg-white p-4 shadow-sm transition hover:shadow-md"
               >
@@ -185,7 +198,7 @@ async function ApplicationsList({
 
                 <div className="mt-3 flex items-center justify-between gap-2">
                   <p className="text-xs text-gray-400">
-                    応募日: {app.createdAt.toLocaleDateString("ja-JP")}
+                    応募日: {app.createdAt.toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo" })}
                   </p>
                   <div className="flex items-center gap-2">
                     {app.status === "hired" &&
@@ -205,6 +218,38 @@ async function ApplicationsList({
                   </div>
                 </div>
               </Link>
+              {showInterview && app.interviewAt && (
+                <div className="border border-t-0 bg-violet-50 px-4 py-3 text-sm text-gray-800">
+                  <p className="font-semibold text-violet-900">面接の予定</p>
+                  <p className="mt-1">
+                    日時:{" "}
+                    {app.interviewAt.toLocaleString("ja-JP", {
+                      timeZone: "Asia/Tokyo",
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                    })}
+                  </p>
+                  {app.interviewVenue && (
+                    <p className="mt-0.5 whitespace-pre-wrap">
+                      場所: {app.interviewVenue}
+                    </p>
+                  )}
+                  {interviewUrl && (
+                    <p className="mt-0.5 break-all">
+                      オンライン面接:{" "}
+                      <a
+                        href={interviewUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-primary-700 underline"
+                      >
+                        {interviewUrl}
+                      </a>
+                    </p>
+                  )}
+                </div>
+              )}
+              </div>
             )
           })}
         </div>

@@ -1,3 +1,4 @@
+import { requireAdminPage } from "@/lib/admin-page-auth"
 import { prisma } from "@/lib/db"
 import type { Metadata } from "next"
 import { getReportReasonLabel } from "@/lib/report-reasons"
@@ -31,6 +32,7 @@ type SearchParams = Promise<{ status?: string }>
 export default async function AdminReportsPage(props: {
   searchParams: SearchParams
 }) {
+  await requireAdminPage()
   const { status } = await props.searchParams
   const filter = status === "resolved" || status === "dismissed" ? status : "open"
 
@@ -119,7 +121,7 @@ export default async function AdminReportsPage(props: {
                   {r.resolvedAt && r.resolution && (
                     <p className="mt-2 border-t pt-2 text-xs text-gray-600">
                       対応メモ: {r.resolution}（
-                      {new Date(r.resolvedAt).toLocaleDateString("ja-JP")}）
+                      {new Date(r.resolvedAt).toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo" })}）
                     </p>
                   )}
                 </div>

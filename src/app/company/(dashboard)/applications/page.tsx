@@ -1,3 +1,4 @@
+import { isCompanySuspendedForPage } from "@/lib/company-auth"
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { redirect } from "next/navigation"
@@ -21,10 +22,13 @@ export default async function CompanyApplicationsPage({
 
   const companyId = (session.user as { companyId?: string }).companyId
   if (!companyId) redirect("/login")
+  // 利用停止中の企業には何も描画しない (案内は layout が表示する)
+  if (await isCompanySuspendedForPage(companyId)) return null
 
   const params = await searchParams
-  const page = Math.max(1, Number(params.page) || 1)
-  const statusFilter = params.status || "all"
+  const page = Math.min(10_000, Math.max(1, Math.trunc(Number(params.page)) || 1))
+  const statusFilter =
+    (typeof params.status === "string" && params.status) || "all"
 
   const baseQuery = statusFilter !== "all" ? `?status=${statusFilter}` : ""
   const atsBase = `/api/company/applications/export-ats${

@@ -12,9 +12,12 @@
  * 既存の applications/export と同じ status / jobId / date フィルタを受け付ける。
  */
 
+import { isValidUuid } from "@/lib/uuid"
 import { type NextRequest } from "next/server"
 import { auth } from "@/lib/auth"
+import { getSuspendedCompanyError } from "@/lib/company-auth"
 import { prisma } from "@/lib/db"
+import { csvEscape } from "@/lib/csv"
 
 export const dynamic = "force-dynamic"
 
@@ -32,13 +35,6 @@ function isFormat(s: string | null): s is Format {
   return s === "hrmos" || s === "herp" || s === "csv" || s === "json"
 }
 
-function csvEscape(value: string | number | null | undefined): string {
-  if (value === null || value === undefined) return ""
-  const s = String(value)
-  if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`
-  return s
-}
-
 const STATUS_JA: Record<string, string> = {
   applied: "応募済み",
   reviewing: "選考中",
@@ -46,6 +42,7 @@ const STATUS_JA: Record<string, string> = {
   offered: "内定",
   hired: "採用",
   rejected: "不採用",
+  withdrawn: "応募取り消し",
 }
 
 // HRMOS Talent 互換のカラムキー（部分的、典型的なフィールドのみ）
@@ -87,6 +84,9 @@ export async function GET(request: NextRequest) {
   }
   const companyId = (session.user as { companyId?: string }).companyId
   if (!companyId) return new Response("forbidden", { status: 403 })
+  if (await getSuspendedCompanyError(companyId)) {
+    return new Response("forbidden", { status: 403 })
+  }
 
   const url = new URL(request.url)
   const fmtRaw = url.searchParams.get("format")
@@ -103,7 +103,8 @@ export async function GET(request: NextRequest) {
     ...(status && (VALID_STATUSES as readonly string[]).includes(status)
       ? { status }
       : {}),
-    ...(jobId ? { jobId } : {}),
+    // UUID でない値を @db.Uuid 列に渡すと Prisma が P2023 で 500 になる
+    ...(jobId && isValidUuid(jobId) ? { jobId } : {}),
     ...(from || to
       ? {
           createdAt: {
@@ -179,9 +180,17 @@ export async function GET(request: NextRequest) {
       a.user.phone ?? "",
       a.job.title,
       "ゲンバキャリア",
-      a.createdAt.toISOString().slice(0, 10),
+      // 応募日は日本時間の日付で出す (UTC だと 0〜9 時の応募が前日扱いになる)
+      a.createdAt.toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" }),
       STATUS_JA[a.status] ?? a.status,
-      a.interviewAt ? a.interviewAt.toISOString() : "",
+      // 面接日時も日本時間で出す (UTC の ISO 文字列だと 14:00 の面接が 05:00 に見える)
+      a.interviewAt
+        ? a.interviewAt.toLocaleString("sv-SE", {
+            timeZone: "Asia/Tokyo",
+            dateStyle: "short",
+            timeStyle: "short",
+          })
+        : "",
       a.interviewVenue ?? "",
       a.internalNotes ?? "",
     ]

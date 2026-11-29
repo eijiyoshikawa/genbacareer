@@ -1,6 +1,7 @@
 import { type NextRequest } from "next/server"
 import { z } from "zod"
 import bcrypt from "bcryptjs"
+import { Prisma } from "@prisma/client"
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { generateTemporaryPassword } from "@/lib/company-invitation"
@@ -22,7 +23,8 @@ const companySchema = z.object({
   account: z
     .object({
       // 省略時は co-xxxxxxxx@agency.genbacareer.jp 形式で自動生成
-      email: z.string().email().max(255).optional(),
+      // ログインは小文字で照合するため、小文字に正規化して保存する
+      email: z.string().email().max(255).toLowerCase().optional(),
       // 省略時は自動生成した仮パスワードを一度だけ返す
       password: z.string().min(8).max(100).optional(),
       name: z.string().max(100).optional(),
@@ -100,22 +102,33 @@ export async function POST(request: NextRequest) {
 
   // admin が作成する企業は承認フローを経ずに即掲載可能（approved）にする。
   // 求人投稿 API は status=approved の企業のみ許可しているため必須。
-  const company = await prisma.company.create({
-    data: {
-      name: d.name,
-      industry: empty(d.industry),
-      prefecture: empty(d.prefecture),
-      city: empty(d.city),
-      address: empty(d.address),
-      employeeCount: empty(d.employeeCount),
-      description: empty(d.description),
-      logoUrl: empty(d.logoUrl),
-      websiteUrl: empty(d.websiteUrl),
-      contactEmail: empty(d.contactEmail),
-      status: "approved",
-      approvedAt: new Date(),
-    },
-  })
+  let company
+  try {
+    company = await prisma.company.create({
+      data: {
+        name: d.name,
+        industry: empty(d.industry),
+        prefecture: empty(d.prefecture),
+        city: empty(d.city),
+        address: empty(d.address),
+        employeeCount: empty(d.employeeCount),
+        description: empty(d.description),
+        logoUrl: empty(d.logoUrl),
+        websiteUrl: empty(d.websiteUrl),
+        contactEmail: empty(d.contactEmail),
+        status: "approved",
+        approvedAt: new Date(),
+      },
+    })
+  } catch (e) {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
+      return Response.json(
+        { error: "同名の企業が既に登録されています" },
+        { status: 409 }
+      )
+    }
+    throw e
+  }
 
   if (!d.account) {
     return Response.json({ company }, { status: 201 })

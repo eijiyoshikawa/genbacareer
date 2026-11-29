@@ -25,7 +25,7 @@ export function SchedulingUrlsEditor({ value, onChange }: Props) {
     const name = draft.name.trim()
     const url = draft.url.trim()
     if (!name || !url) return
-    if (!/^https?:\/\//i.test(url)) return
+    if (!/^https:\/\//i.test(url)) return
     if (value.length >= 10) return
     const next = [...value, { name, url }]
     // primary が未設定なら最初の要素を primary に
