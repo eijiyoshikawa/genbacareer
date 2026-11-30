@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 import { notFound } from "next/navigation"
 import Link from "next/link"
 import { prisma } from "@/lib/db"
+import { cachedQuery } from "@/lib/cached-query"
 import { JobCard } from "@/components/jobs/job-card"
 import {
   CONSTRUCTION_CATEGORY_VALUES,
@@ -100,7 +101,11 @@ export default async function PrefectureCategoryPage({ params }: Props) {
     category,
   }
 
-  const [jobs, total] = await Promise.all([
+  // 一覧と件数は誰が見ても同じ結果なので短時間キャッシュする。以前はリクエストの
+  // たびに全クエリを並列で発行しており、クローラーが LP を巡回すると接続を使い切っていた。
+  // 失敗はキャッシュに載せず、その回だけ空表示にフォールバックする。
+  const loadListing = () =>
+    Promise.all([
     prisma.job
       .findMany({
         where,
@@ -122,10 +127,14 @@ export default async function PrefectureCategoryPage({ params }: Props) {
         },
         orderBy: { publishedAt: "desc" },
         take: limit,
-      })
-      .catch(() => []),
-    prisma.job.count({ where }).catch(() => 0),
-  ])
+      }),
+    prisma.job.count({ where }),
+    ])
+  const [jobs, total] = await cachedQuery(
+    ["lp-prefecture-category", prefecture, category, String(limit)],
+    300,
+    loadListing
+  ).catch((): Awaited<ReturnType<typeof loadListing>> => [[], 0])
 
   const breadcrumb = {
     "@context": "https://schema.org",
