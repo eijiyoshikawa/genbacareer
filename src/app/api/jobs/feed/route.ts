@@ -12,6 +12,7 @@
 import { type NextRequest } from "next/server"
 import { isValidUuid } from "@/lib/uuid"
 import { prisma } from "@/lib/db"
+import { CONSTRUCTION_CATEGORY_VALUES } from "@/lib/categories"
 import { auth } from "@/lib/auth"
 import { buildPublicJobOrderBy } from "@/lib/job-sort"
 import { getMagazineImagePool, pickPoolImage } from "@/lib/journal-images"
@@ -52,6 +53,7 @@ export async function GET(request: NextRequest) {
     prisma.job.findMany({
       where: {
         status: "active",
+        category: { in: [...CONSTRUCTION_CATEGORY_VALUES] },
         ...(cursor ? { id: { not: cursor } } : {}),
         ...(cursorRow
           ? {

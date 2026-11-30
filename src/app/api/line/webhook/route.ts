@@ -418,7 +418,46 @@ async function handleEvent(ev: LineEvent): Promise<void> {
               optedOutSource: "webhook",
             },
           })
-          .catch(() => ({ count: 0 }))
+          .catch(() => null)
+        if (!updated) {
+          // 記録できていないのに「受け付けました」と返すと、配信が止まらないまま
+          // 利用者は停止済みだと思い込む。もう一度送ってもらう
+          await replyMessage(ev.replyToken, [
+            {
+              type: "text",
+              text: "ただいま配信停止を受け付けられませんでした。お手数ですが、少し時間をおいてもう一度「停止」とお送りください。",
+            },
+          ])
+          return
+        }
+        if (updated.count === 0) {
+          // 友だち追加時の記録が無い利用者 (記録の導入前に追加した / 作成に失敗した)。
+          // 何も残さないと、あとで LINE ログインや応募で行が作られたときに
+          // 配信対象に戻ってしまう。停止済みの行を作って意思を残す
+          const existing = await prisma.lineLead
+            .findFirst({ where: { lineUserId: userId }, select: { id: true } })
+            .catch(() => null)
+          if (!existing) {
+            await prisma.lineLead
+              .create({
+                data: {
+                  name: "LINE 友だち",
+                  phone: "",
+                  email: "",
+                  lineUserId: userId,
+                  status: "follower",
+                  optedOut: true,
+                  optedOutAt: new Date(),
+                  optedOutSource: "webhook",
+                },
+              })
+              .catch((e) =>
+                console.warn(
+                  `[line.webhook] opt-out row create failed: ${e instanceof Error ? e.message : e}`
+                )
+              )
+          }
+        }
         const ack =
           updated.count > 0
             ? "配信停止を承りました。今後の一括配信は届きません。\n再開希望時は「再開」とお送りください。"

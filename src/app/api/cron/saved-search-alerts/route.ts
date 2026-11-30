@@ -56,7 +56,15 @@ export async function GET(request: Request) {
       }
 
       const qs = toSearchQueryString(s)
-      const link = qs ? `/jobs?${qs}` : "/jobs"
+      // こだわり条件は表記ゆれ込みのタグ群で保存されており、3 つほど選ぶと URL が
+      // 通知の linkUrl 上限 (500 文字) を超える。超えると通知の作成自体が失敗し、
+      // LINE 未連携・まとめ配信の利用者には新着が一切届いていなかった。
+      // 収まらないときは保存した検索の一覧へ案内する。
+      const link = !qs
+        ? "/jobs"
+        : qs.length <= 480
+          ? `/jobs?${qs}`
+          : "/mypage/saved-searches"
 
       await createNotification({
         userId: s.userId,

@@ -117,7 +117,7 @@ export function ImageUploader({
               削除
             </button>
           )}
-          <p className="text-xs text-gray-500">JPEG / PNG / WebP 5MB まで</p>
+          <p className="text-xs text-gray-500">JPEG / PNG / WebP 4MB まで</p>
           {error && <p className="text-xs text-red-600">{error}</p>}
         </div>
       </div>

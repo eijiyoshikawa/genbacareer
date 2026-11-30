@@ -54,9 +54,11 @@ export async function createNotification(input: {
       data: {
         userId: input.userId,
         type: input.type,
-        title: input.title,
+        // 列の上限 (title 200 / linkUrl 500) を超えると create が失敗し、通知が
+        // 受信箱にもダイジェストにも残らない。タイトルは切り詰め、長すぎるリンクは外す。
+        title: input.title.slice(0, 200),
         body: input.body ?? null,
-        linkUrl: input.linkUrl ?? null,
+        linkUrl: input.linkUrl && input.linkUrl.length <= 500 ? input.linkUrl : null,
         refId: input.refId ?? null,
       },
       select: { id: true },
