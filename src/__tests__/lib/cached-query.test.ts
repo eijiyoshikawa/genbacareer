@@ -79,4 +79,57 @@ describe("cachedQuery", () => {
     expect(await cachedQuery(["later"], 60, later)).toBe("later")
     expect(later).toHaveBeenCalledTimes(1)
   })
+
+  it("keeps the function alive while a stale entry is refreshed in the background", async () => {
+    // 期限切れ: 古い値をすぐ返し、再取得は裏で走らせる (unstable_cache の挙動)
+    vi.doMock("next/cache", () => ({
+      unstable_cache:
+        <T,>(fn: () => Promise<T>) =>
+        async () => {
+          void fn()
+          return "stale"
+        },
+    }))
+    const held: Promise<unknown>[] = []
+    vi.doMock("next/server", () => ({
+      after: (task: Promise<unknown>) => {
+        held.push(task)
+      },
+    }))
+    try {
+      const { cachedQuery } = await import("@/lib/cached-query")
+      const d = deferred()
+      expect(await cachedQuery(["stale"], 60, () => d.promise)).toBe("stale")
+      expect(held).toHaveLength(1)
+
+      let released = false
+      void held[0].then(() => {
+        released = true
+      })
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(released).toBe(false)
+
+      // クエリが終わっても、キャッシュへの書き戻しの猶予ぶんは生かしておく
+      d.resolve("fresh")
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(released).toBe(false)
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(released).toBe(true)
+    } finally {
+      vi.doUnmock("next/cache")
+      vi.doUnmock("next/server")
+    }
+  })
+
+  it("does not hold the function for a plain cache miss", async () => {
+    const after = vi.fn()
+    vi.doMock("next/server", () => ({ after }))
+    try {
+      const { cachedQuery } = await import("@/lib/cached-query")
+      expect(await cachedQuery(["miss"], 60, async () => "value")).toBe("value")
+      expect(after).not.toHaveBeenCalled()
+    } finally {
+      vi.doUnmock("next/server")
+    }
+  })
 })
