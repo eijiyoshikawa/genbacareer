@@ -569,10 +569,17 @@ export function splitPrefectureCity(text: string | null): {
   }
 }
 
-function parseEmploymentType(
+export function parseEmploymentType(
   text: string
 ): "full_time" | "part_time" | "contract" | null {
   if (!text) return null
+  // HelloWork の雇用形態には「正社員以外」「非正規」がある。先に「正社員」を
+  // 判定すると、これらの契約・嘱託求人が正社員として取り込まれ、正社員の絞り込みや
+  // JobPosting の employmentType (FULL_TIME) に混入していた。
+  if (/正社員以外|非正規/.test(text)) {
+    if (/パート|アルバイト|短時間/.test(text)) return "part_time"
+    return "contract"
+  }
   if (/正社員|正規/.test(text)) return "full_time"
   if (/パート|アルバイト|短時間/.test(text)) return "part_time"
   if (/契約|有期|派遣|臨時|嘱託/.test(text)) return "contract"

@@ -56,7 +56,13 @@ export async function GET(request: Request) {
       }
 
       const qs = toSearchQueryString(s)
-      const link = qs ? `/jobs?${qs}` : "/jobs"
+      // notifications.link_url は VARCHAR(500)。日本語の条件はパーセントエンコードで
+      // 1 文字 9 文字に膨らみ、条件の多い保存検索ではリンクが 500 文字を超えて
+      // 通知の作成に失敗していた (createNotification は警告だけ出して続行し、
+      // lastNotifiedAt は進むため、その新着は二度と通知されなかった)。
+      // 長すぎる場合は保存した検索の一覧へ案内する。
+      const fullLink = qs ? `/jobs?${qs}` : "/jobs"
+      const link = fullLink.length <= 500 ? fullLink : "/mypage/saved-searches"
 
       await createNotification({
         userId: s.userId,

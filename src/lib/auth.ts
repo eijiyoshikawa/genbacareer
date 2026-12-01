@@ -187,19 +187,21 @@ providers.push(
 
         if (!user || !user.passwordHash) return null
 
-        // 凍結 / 退会済アカウントはログイン拒否
+        const isValid = await compare(
+          credentials.password as string,
+          user.passwordHash
+        )
+        if (!isValid) return null
+
+        // 凍結 / 退会済アカウントはログイン拒否。パスワード照合の後に判定する
+        // (先に判定すると、任意のパスワードでメールアドレスの登録有無と
+        // 凍結状態を確認できてしまっていた)。
         if (user.status === "suspended") {
           throw new AuthCodeError("ACCOUNT_SUSPENDED")
         }
         if (user.status === "deleted") {
           throw new AuthCodeError("ACCOUNT_DELETED")
         }
-
-        const isValid = await compare(
-          credentials.password as string,
-          user.passwordHash
-        )
-        if (!isValid) return null
 
         return {
           id: user.id,

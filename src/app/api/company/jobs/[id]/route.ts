@@ -352,8 +352,16 @@ export async function DELETE(
   // 応募が付いた求人を物理削除すると Application → BillingEvent まで cascade で
   // 消え、成果報酬の請求記録と応募者の履歴が失われる。応募がある場合は
   // 削除を拒否し、掲載終了 (closed) への変更を案内する。
-  const applicationCount = await prisma.application.count({ where: { jobId: id } })
-  if (applicationCount > 0) {
+  //
+  // 新規の応募はすべて LINE 応募 (LineLead) として届く。LineLead.job は
+  // onDelete: SetNull のため、Application だけを数えていると LINE 応募者が
+  // いる求人を削除でき、応募者の jobId が null になって企業の応募者一覧から
+  // 消えていた (運営もどの企業への応募か追えなくなる)。両方を数える。
+  const [applicationCount, lineLeadCount] = await Promise.all([
+    prisma.application.count({ where: { jobId: id } }),
+    prisma.lineLead.count({ where: { jobId: id } }),
+  ])
+  if (applicationCount > 0 || lineLeadCount > 0) {
     return Response.json(
       {
         error:

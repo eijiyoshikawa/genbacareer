@@ -21,6 +21,11 @@ describe("buildScoutExpiry", () => {
 })
 
 describe("buildScoutSubject", () => {
+  it("長い企業名でも件名を 120 文字 (VARCHAR(120)) に収める", () => {
+    const subject = buildScoutSubject("建".repeat(200))
+    expect(Array.from(subject).length).toBeLessThanOrEqual(120)
+    expect(subject).toContain("からスカウトが届きました")
+  })
   it("uses fixed Mynavi-style format", () => {
     const subject = buildScoutSubject("株式会社サンプル")
     expect(subject).toBe(

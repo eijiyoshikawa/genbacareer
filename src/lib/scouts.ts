@@ -25,8 +25,14 @@ export const SCOUT_SUBJECT_MAX = 120
  * 固定件名 (マイナビ参考)。
  * 企業側はカスタマイズ不可。
  */
+const SCOUT_SUBJECT_SUFFIX = "からスカウトが届きました！[ゲンバキャリア / スカウト着信通知]"
+
 export function buildScoutSubject(companyName: string): string {
-  return `${companyName}からスカウトが届きました！[ゲンバキャリア / スカウト着信通知]`
+  // 企業名が長いと件名が 120 文字を超え、スカウト送信が毎回 500 になっていた。
+  const room = SCOUT_SUBJECT_MAX - SCOUT_SUBJECT_SUFFIX.length
+  const chars = Array.from(companyName)
+  const name = chars.length > room ? `${chars.slice(0, room - 1).join("")}…` : companyName
+  return `${name}${SCOUT_SUBJECT_SUFFIX}`
 }
 
 /** sentAt から 30 日後を返す。 */

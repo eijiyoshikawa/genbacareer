@@ -33,7 +33,12 @@ export default async function CompanyInterestsPage() {
     // この企業をブロックした求職者・退会済みは候補に出さない (候補者一覧と同条件)
     where: {
       job: { companyId },
-      user: { status: "active", NOT: { blockedCompanyIds: { has: companyId } } },
+      // プロフィールを非公開にしている求職者も出さない (候補者 API・スカウトと同条件)
+      user: {
+        status: "active",
+        profilePublic: true,
+        NOT: { blockedCompanyIds: { has: companyId } },
+      },
     },
     orderBy: { createdAt: "desc" },
     take: 100,
