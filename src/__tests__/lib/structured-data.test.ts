@@ -178,6 +178,60 @@ describe("generateJobPostingSchema", () => {
     expect(salary.value.maxValue).toBe(2000)
   })
 
+  describe("給与の欠損・0 値", () => {
+    const base = {
+      id: "test-id",
+      title: "土木作業員",
+      description: "道路工事の現場作業。未経験からしっかり指導します。",
+      category: "civil",
+      employmentType: "part_time",
+      prefecture: "東京都",
+      city: null,
+      address: null,
+      publishedAt: null,
+      createdAt: new Date("2026-01-01"),
+      company: null,
+    }
+    type Salary = {
+      value: { unitText: string; value?: number; minValue?: number; maxValue?: number }
+    }
+
+    it("上限だけの時給は相場で埋めず、上限を時給として出す", () => {
+      const schema = generateJobPostingSchema({
+        ...base,
+        salaryMin: null,
+        salaryMax: 1500,
+        salaryType: "hourly",
+      })
+      expect(schema.estimatedSalary).toBeUndefined()
+      const s = schema.baseSalary as Salary
+      expect(s.value).toMatchObject({ value: 1500, unitText: "HOUR" })
+    })
+
+    it("給与が無い求人には給与を出さない", () => {
+      const schema = generateJobPostingSchema({
+        ...base,
+        salaryMin: null,
+        salaryMax: null,
+        salaryType: null,
+      })
+      expect(schema.baseSalary).toBeUndefined()
+      expect(schema.estimatedSalary).toBeUndefined()
+    })
+
+    it("上限 0 は未入力扱い (minValue > maxValue を出さない)", () => {
+      const schema = generateJobPostingSchema({
+        ...base,
+        salaryMin: 250000,
+        salaryMax: 0,
+        salaryType: "monthly",
+      })
+      const s = schema.baseSalary as Salary
+      expect(s.value.maxValue).toBeUndefined()
+      expect(s.value.value).toBe(250000)
+    })
+  })
+
   it("uses tags as keywords and benefits as jobBenefits", () => {
     const schema = generateJobPostingSchema({
       id: "test-id",

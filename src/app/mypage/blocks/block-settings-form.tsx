@@ -61,13 +61,27 @@ export function BlockSettingsForm({
     setError("")
     setSaved(false)
     try {
+      // 企業のブロック一覧は丸ごと上書きせず、この画面で外した企業だけを解除する。
+      // 以前は画面を開いた時点の一覧を PUT していたため、別タブで追加した
+      // ブロック (現職の企業など) がキーワードの保存だけで解除されていた。
+      const keptIds = new Set(companies.map((c) => c.id))
+      const removedIds = initialBlockedCompanies
+        .map((c) => c.id)
+        .filter((id) => !keptIds.has(id))
+      for (const id of removedIds) {
+        const del = await fetch(`/api/users/me/blocked-companies/${id}`, {
+          method: "DELETE",
+        })
+        if (!del.ok) {
+          const data = await del.json().catch(() => ({}))
+          setError(data?.error ?? "ブロック解除に失敗しました")
+          return
+        }
+      }
       const res = await fetch("/api/users/me", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          blockedCompanyIds: companies.map((c) => c.id),
-          blockedKeywords: keywords,
-        }),
+        body: JSON.stringify({ blockedKeywords: keywords }),
       })
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))

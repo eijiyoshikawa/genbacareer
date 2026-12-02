@@ -79,6 +79,9 @@ export async function POST(
       viewCount: 0,
       rankScore: 0,
       displayPriority: 1, // source='direct' のため必ず Tier 1
+      // 運営が個別に設定した成果報酬額を引き継ぐ。落とすと複製した求人の採用時に
+      // 自動算出額 (またはフォールバック額) で請求されていた。
+      hiringFeeAmount: original.hiringFeeAmount,
       // hellowork 拡張フィールドは複製対象外（参照系のため）
     },
   })
