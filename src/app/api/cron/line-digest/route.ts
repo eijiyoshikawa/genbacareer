@@ -32,6 +32,7 @@ export const runtime = "nodejs"
 export const maxDuration = 300
 
 const MAX_USERS = 5000 // 1 実行あたりの対象ユーザー上限（タイムアウト保護）
+const DEADLINE_MS = 260_000 // maxDuration (300s) の手前で処理を区切る
 const ITEMS_IN_MESSAGE = 8 // ダイジェスト本文に並べる件名の最大数
 const DAY_MS = 24 * 60 * 60 * 1000
 /** 候補抽出で遡る期間。weekly の 7 日 + 静音・失敗による持ち越し分の余裕。 */
@@ -83,6 +84,12 @@ export async function GET(request: Request) {
   let skippedQuiet = 0
 
   for (const user of users) {
+    // 実行上限 (300 秒) で途中終了させられる前に区切り、結果を返す。
+    // 打ち切られると送信と送信済みマークの間で止まり、次の回に二重送信になりうる。
+    if (Date.now() - startedAt.getTime() > DEADLINE_MS) {
+      errors.push(`deadline reached after ${candidates} users`)
+      break
+    }
     candidates++
     const userId = user.id
     try {

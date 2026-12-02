@@ -25,14 +25,26 @@ const registerSchema = z.object({
   }),
 });
 
-function isAtLeast18(birthDate: Date): boolean {
-  const now = new Date();
-  const eighteenYearsAgo = new Date(
-    now.getFullYear() - 18,
-    now.getMonth(),
-    now.getDate()
-  );
-  return birthDate.getTime() <= eighteenYearsAgo.getTime();
+/**
+ * 18 歳以上か (日本時間の今日で判定)。
+ * 以前はサーバー (UTC) の日付で判定していたため、18 歳の誕生日の 0:00〜8:59 (JST) に
+ * 登録すると 18 歳未満として断られていた。
+ */
+function isAtLeast18(birthDate: string): boolean {
+  const today = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Tokyo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date()); // YYYY-MM-DD
+  const cutoff = `${Number(today.slice(0, 4)) - 18}${today.slice(4)}`;
+  return birthDate <= cutoff;
+}
+
+/** 実在する日付か (2000-02-31 のように繰り上がる日付を弾く)。 */
+function isRealDate(ymd: string): boolean {
+  const d = new Date(`${ymd}T00:00:00Z`);
+  return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === ymd;
 }
 
 // メール確認トークンの有効期限: 24 時間
@@ -59,13 +71,13 @@ export async function POST(request: Request) {
     const { name, email, password, prefecture, birthDate } = parsed.data;
 
     const birthDateObj = new Date(birthDate);
-    if (isNaN(birthDateObj.getTime())) {
+    if (!isRealDate(birthDate) || birthDate < "1900-01-01") {
       return NextResponse.json(
         { error: "生年月日の形式が正しくありません。" },
         { status: 400 }
       );
     }
-    if (!isAtLeast18(birthDateObj)) {
+    if (!isAtLeast18(birthDate)) {
       return NextResponse.json(
         { error: "ご利用は 18 歳以上の方に限らせていただいております。" },
         { status: 400 }

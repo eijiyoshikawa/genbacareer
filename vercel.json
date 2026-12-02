@@ -20,7 +20,7 @@
     },
     {
       "path": "/api/cron/expire-plans",
-      "schedule": "0 5 * * *"
+      "schedule": "10 15 * * *"
     },
     {
       "path": "/api/cron/rotate-companies",

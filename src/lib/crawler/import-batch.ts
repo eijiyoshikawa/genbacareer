@@ -759,6 +759,8 @@ export async function importHelloworkJobs(
   // 以前は一律 active に戻してからバッチの最後 (Step 1.5 / 1.6) で閉じ直していたため、
   // 取り込み中の数分間は公開状態になり、途中で処理が打ち切られると公開されたまま残った。
   const keepClosedHwIds = new Set<string>()
+  // 代表が掲載終了になった重複求人 (dedupedTo を外して通常の求人に戻す)
+  const orphanedDupIds: string[] = []
   if (!dryRun && jobs.length > 0) {
     try {
       const rows = await prisma.job.findMany({
@@ -785,8 +787,29 @@ export async function importHelloworkJobs(
             ).map((l) => l.resourceId)
           : []
       )
+      // 重複として閉じた求人は、代表がまだ掲載中のときだけ閉じたままにする。
+      // dedupedTo はどこでも外されないため、代表が期限切れ・HW 側の削除で
+      // 掲載終了になると、まだ有効な重複側も毎回の取り込みで閉じられ続け、
+      // サイトから永久に消えていた (詳細ページも掲載終了の代表へ転送されていた)。
+      const repIds = Array.from(
+        new Set(rows.map((r) => r.dedupedTo).filter((v): v is string => !!v))
+      )
+      const activeReps = new Set(
+        repIds.length > 0
+          ? (
+              await prisma.job.findMany({
+                where: { id: { in: repIds }, status: "active" },
+                select: { id: true },
+              })
+            ).map((r) => r.id)
+          : []
+      )
       for (const r of rows) {
-        if (r.helloworkId && (r.dedupedTo || adminClosed.has(r.id))) {
+        if (r.dedupedTo && !activeReps.has(r.dedupedTo)) {
+          orphanedDupIds.push(r.id)
+        }
+        const dedupedToActive = !!r.dedupedTo && activeReps.has(r.dedupedTo)
+        if (r.helloworkId && (dedupedToActive || adminClosed.has(r.id))) {
           keepClosedHwIds.add(r.helloworkId)
         }
         if (r.helloworkId) {
@@ -970,6 +993,20 @@ export async function importHelloworkJobs(
   // closed + dedupedTo=<代表> にした重複求人が毎回の取り込みで復活し、
   // 一覧・フィードに重複掲載されていた (詳細ページは代表へ 301)。
   // -------------------------------------------------------
+  if (!dryRun && orphanedDupIds.length > 0) {
+    await prisma.job
+      .updateMany({
+        where: { id: { in: orphanedDupIds } },
+        data: { dedupedTo: null },
+      })
+      .catch((error) => {
+        console.error(
+          `[import-batch] 代表が終了した重複求人の解除でエラー: ${
+            error instanceof Error ? error.message : String(error)
+          }`
+        )
+      })
+  }
   if (!dryRun && processedIds.size > 0) {
     try {
       await prisma.job.updateMany({

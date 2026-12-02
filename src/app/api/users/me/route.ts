@@ -18,9 +18,16 @@ const updateProfileSchema = z.object({
   city: z.string().max(50).nullable().optional(),
   birthDate: z
     .string()
-    .refine((v) => !Number.isNaN(new Date(v).getTime()), {
-      message: "生年月日の形式が正しくありません",
-    })
+    // DB の date 型に入らない年 (例: -200000-01-01) は 500 になっていたため範囲も見る
+    .refine(
+      (v) => {
+        const t = new Date(v).getTime()
+        if (Number.isNaN(t)) return false
+        const y = new Date(t).getUTCFullYear()
+        return y >= 1900 && y <= 2100
+      },
+      { message: "生年月日の形式が正しくありません" }
+    )
     .nullable()
     .optional(),
   desiredCategories: z.array(z.string()).optional(),
