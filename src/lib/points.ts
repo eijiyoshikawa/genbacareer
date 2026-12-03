@@ -376,7 +376,9 @@ async function hasWinnableStock(
   client: Prisma.TransactionClient | typeof prisma,
 ): Promise<boolean> {
   const prizes = await client.lotteryPrize.findMany({
-    where: { active: true, kind: { not: "none" } },
+    // 重み 0 の景品は抽選対象外 (drawLottery の eligible と同じ条件)。数えると
+    // 「ハズレしか出ない」状態でも抽選が開いたままになり、30pt を取って必ず外れていた。
+    where: { active: true, kind: { not: "none" }, weight: { gt: 0 } },
     select: { id: true, kind: true, stock: true },
   })
   for (const p of prizes) {
@@ -598,7 +600,8 @@ export async function getPointsSummary(userId: string, now = new Date()) {
       },
     }),
     prisma.lotteryPrize.findMany({
-      where: { active: true, kind: { not: "none" } },
+      // 重み 0 (一時停止中) の景品は当たらないので掲示しない
+      where: { active: true, kind: { not: "none" }, weight: { gt: 0 } },
       orderBy: { sortOrder: "asc" },
       select: { id: true, name: true, kind: true, valueJpy: true, stock: true },
     }),

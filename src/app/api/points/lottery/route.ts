@@ -13,6 +13,7 @@ import {
   rateLimitResponse,
 } from "@/lib/rate-limit"
 import type { NextRequest } from "next/server"
+import { isValidUuid } from "@/lib/uuid"
 
 export const dynamic = "force-dynamic"
 export const runtime = "nodejs"
@@ -20,7 +21,9 @@ export const runtime = "nodejs"
 export async function POST(request: NextRequest) {
   const session = await auth().catch(() => null)
   const userId = session?.user?.id
-  if (!userId) {
+  const role = (session?.user as { role?: string } | undefined)?.role
+  // 運営 (id="admin") や企業担当者のセッションでは uuid 変換で 500 になっていた
+  if (!userId || role !== "seeker" || !isValidUuid(userId)) {
     return Response.json({ ok: false, error: "ログインが必要です" }, { status: 401 })
   }
 
