@@ -135,6 +135,16 @@ describe("scoutInputSchema", () => {
     expect(result.success).toBe(false)
   })
 
+  it("counts emoji as one character (matches DB char_length)", () => {
+    // 10 個の絵文字は UTF-16 長 20 だが DB では 10 文字
+    const result = scoutInputSchema.safeParse({
+      jobId: validUUID,
+      userId: validUUID,
+      body: "🙏".repeat(SCOUT_BODY_MIN / 2),
+    })
+    expect(result.success).toBe(false)
+  })
+
   it("rejects invalid UUID", () => {
     const result = scoutInputSchema.safeParse({
       jobId: "not-a-uuid",
