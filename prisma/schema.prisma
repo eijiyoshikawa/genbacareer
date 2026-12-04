@@ -390,6 +390,10 @@ model CompanyUser {
   totpSecret      String?  @map("totp_secret") @db.VarChar(64)
   totpEnabled     Boolean  @default(false) @map("totp_enabled")
   totpEnabledAt   DateTime? @map("totp_enabled_at") @db.Timestamptz()
+  // 直近で受理した 6 桁コードの時間枠 (RFC 6238 の time step = UNIX 秒 / 30)。
+  // 同じ枠・古い枠のコードを二度と通さないために使う (コードの使い回し防止)。
+  // 一度も 6 桁コードでログインしていなければ null。
+  totpLastUsedStep Int?    @map("totp_last_used_step")
   // 1 回限りのリカバリコード（ハッシュ化 [bcrypt] して保存。1 件 60 char 程度）
   totpRecoveryCodes String[] @default([]) @map("totp_recovery_codes")
   // 直接発行 (admin が仮 PW 手渡し) で作成された場合 true。

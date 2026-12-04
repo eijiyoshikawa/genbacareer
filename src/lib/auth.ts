@@ -267,8 +267,16 @@ providers.push(
             // フロント側で 2 段目フォームを表示するためのシグナル
             throw new AuthCodeError("TOTP_REQUIRED")
           }
-          const { verifyTotp, consumeRecoveryCode } = await import("@/lib/totp")
-          const ok = verifyTotp(code, companyUser.totpSecret)
+          const { consumeRecoveryCode } = await import("@/lib/totp")
+          const { verifyAndClaimTotp } = await import("@/lib/totp-replay")
+          // 6 桁が正しいだけでは通さない。同じ時間枠のコードは 1 回だけ
+          // (盗み見たコードの使い回し防止)。直近の枠は、2 段階認証を使う担当者に
+          // 限ってここで読む (上の共通 select には入れない)。
+          const ok = await verifyAndClaimTotp(
+            companyUser.id,
+            code,
+            companyUser.totpSecret
+          )
           if (!ok) {
             // リカバリコードで救済
             const consumed = await consumeRecoveryCode(
