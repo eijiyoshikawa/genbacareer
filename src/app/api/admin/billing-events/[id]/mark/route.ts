@@ -17,6 +17,7 @@
 import { z } from "zod"
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
+import { logAudit } from "@/lib/audit-log"
 
 export const dynamic = "force-dynamic"
 export const runtime = "nodejs"
@@ -28,7 +29,33 @@ async function requireAdmin() {
   if (!session?.user) return null
   const u = session.user as SessionUser
   if (u.role !== "admin") return null
-  return { userId: u.id ?? null }
+  return { userId: u.id ?? null, email: session.user.email ?? null }
+}
+
+const MARK_LABELS = {
+  mark_invoiced: "請求書発行済みにした",
+  mark_paid: "入金済みにした",
+  mark_failed: "失敗にした",
+} as const
+
+/** 請求の状態を手で変えた記録を残す (お金に関わる操作のため)。 */
+async function logBillingMark(
+  me: { userId: string | null; email: string | null },
+  billingEventId: string,
+  action: keyof typeof MARK_LABELS,
+  previousStatus: string,
+  newStatus: string
+): Promise<void> {
+  await logAudit({
+    actorType: "admin",
+    actorId: me.userId,
+    actorEmail: me.email,
+    resourceType: "billing_event",
+    resourceId: billingEventId,
+    action,
+    summary: `請求を${MARK_LABELS[action]} (${previousStatus} → ${newStatus})`,
+    diff: { previousStatus, newStatus },
+  })
 }
 
 const patchSchema = z.discriminatedUnion("action", [
@@ -92,6 +119,7 @@ export async function POST(
           invoiceUrl: parsed.data.invoiceUrl ?? null,
         },
       })
+      await logBillingMark(me, id, "mark_invoiced", row.status, "invoiced")
       return Response.json({ ok: true })
     }
     case "mark_paid": {
@@ -105,6 +133,7 @@ export async function POST(
         where: { id },
         data: { status: "paid" },
       })
+      await logBillingMark(me, id, "mark_paid", row.status, "paid")
       return Response.json({ ok: true })
     }
     case "mark_failed": {
@@ -127,6 +156,7 @@ export async function POST(
           { status: 409 },
         )
       }
+      await logBillingMark(me, id, "mark_failed", row.status, "failed")
       return Response.json({ ok: true })
     }
   }

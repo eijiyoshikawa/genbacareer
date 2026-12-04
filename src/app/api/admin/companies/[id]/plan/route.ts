@@ -20,6 +20,7 @@ import { z } from "zod"
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { PLAN_TYPES, isPlanActive, planTier } from "@/lib/plans"
+import { logAudit } from "@/lib/audit-log"
 
 export const dynamic = "force-dynamic"
 export const runtime = "nodejs"
@@ -37,7 +38,10 @@ async function requireAdmin() {
   if (!session?.user) return null
   const role = (session.user as { role?: string }).role
   if (role !== "admin") return null
-  return { userId: (session.user as { id?: string }).id ?? null }
+  return {
+    userId: (session.user as { id?: string }).id ?? null,
+    email: session.user.email ?? null,
+  }
 }
 
 export async function POST(
@@ -142,6 +146,24 @@ export async function POST(
         ? planTier({ planType, source: company.source })
         : 0,
       ...(planChanged ? { planExpiryNotifiedAt: null } : {}),
+    },
+  })
+
+  // 掲載プランは表示順位と請求の前提になる。変更の前後を残す。
+  await logAudit({
+    actorType: "admin",
+    actorId: me.userId,
+    actorEmail: me.email,
+    resourceType: "company",
+    resourceId: id,
+    action: "plan_update",
+    summary: `掲載プランを変更: ${company.planType} → ${planType}`,
+    diff: {
+      previousPlanType: company.planType,
+      newPlanType: planType,
+      previousPaidUntil: company.planPaidUntil?.toISOString() ?? null,
+      newPaidUntil: nextPaidUntil?.toISOString() ?? null,
+      planPrepaidFull,
     },
   })
 

@@ -26,6 +26,15 @@ const ACTION_LABEL: Record<string, string> = {
   approve: "承認",
   reject: "却下",
   login: "ログイン",
+  admin_close: "掲載終了",
+  hiring_fee_update: "成果報酬単価の変更",
+  plan_update: "掲載プランの変更",
+  payment_method_update: "支払方法の変更",
+  mark_invoiced: "請求書発行済み",
+  mark_paid: "入金・支払済み",
+  mark_failed: "失敗にした",
+  resolved: "対応済み",
+  dismissed: "対応不要",
 }
 
 export default async function AdminAuditLogPage({
@@ -96,6 +105,21 @@ export default async function AdminAuditLogPage({
           label="応募"
           href="/admin/audit-log?resourceType=application"
           active={resourceType === "application"}
+        />
+        <FilterChip
+          label="請求"
+          href="/admin/audit-log?resourceType=billing_event"
+          active={resourceType === "billing_event"}
+        />
+        <FilterChip
+          label="戻入"
+          href="/admin/audit-log?resourceType=early_resignation"
+          active={resourceType === "early_resignation"}
+        />
+        <FilterChip
+          label="採用ボーナス"
+          href="/admin/audit-log?resourceType=hiring_bonus"
+          active={resourceType === "hiring_bonus"}
         />
       </div>
 

@@ -3,6 +3,7 @@ import { z } from "zod"
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { revalidateAfterArticleChange } from "@/lib/revalidate-public"
+import { buildActorFromSession, logAudit } from "@/lib/audit-log"
 
 const articleUpdateSchema = z.object({
   slug: z
@@ -168,6 +169,17 @@ export async function DELETE(
   }
 
   await prisma.article.delete({ where: { id } })
+
+  // 削除は元に戻せない。何を消したかを残す (本文は残さない)。
+  const actor = await buildActorFromSession()
+  await logAudit({
+    ...actor,
+    resourceType: "article",
+    resourceId: id,
+    action: "delete",
+    summary: `記事「${existing.title}」を削除`.slice(0, 500),
+    diff: { slug: existing.slug, status: existing.status, category: existing.category },
+  })
 
   if (existing.status === "published") {
     revalidateAfterArticleChange({ slug: existing.slug })
