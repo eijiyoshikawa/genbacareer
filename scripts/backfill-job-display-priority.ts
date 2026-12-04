@@ -73,7 +73,7 @@ async function main(): Promise<void> {
   let scanned = 0
   let updated = 0
   let unchanged = 0
-  const tierDist: Record<string, number> = { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0 }
+  const tierDist: Record<string, number> = { "0": 0, "1": 0, "2": 0, "3": 0, "4": 0, "5": 0 }
 
   let pendingWrites: Array<{ id: string; priority: number }> = []
   async function flushWrites(): Promise<void> {
@@ -103,6 +103,7 @@ async function main(): Promise<void> {
           select: {
             id: true,
             source: true,
+            companyId: true,
             salaryType: true,
             salaryMin: true,
             salaryMax: true,
@@ -160,6 +161,9 @@ async function main(): Promise<void> {
   console.info("============================================================\n")
 
   console.info("  ティア別 内訳:")
+  console.info(
+    `    Tier 0 (紹介求人 = LET 人材紹介):  ${tierDist["0"].toLocaleString().padStart(8)} 件`
+  )
   console.info(
     `    Tier 1 (direct/手入力):           ${tierDist["1"].toLocaleString().padStart(8)} 件`
   )

@@ -15,6 +15,7 @@ import { prisma } from "@/lib/db"
 import { buildLineApplyUrl, isLineConfigured } from "@/lib/line"
 import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit"
 import { notifyNewLead } from "@/lib/lead-notifications"
+import { letJobIdOf } from "@/lib/let-agency"
 import { findRelatedJobs } from "@/lib/job-matching"
 import { getSessionIdIfExists } from "@/lib/session-id"
 import { extractUtmFromUrl } from "@/lib/tracking"
@@ -95,6 +96,9 @@ export async function POST(request: NextRequest) {
       city: true,
       helloworkId: true,
       status: true,
+      // 紹介求人への応募かどうかの判定 (通知に人事システムの求人へのリンクを付ける)
+      companyId: true,
+      rawData: true,
     },
   })
   if (!job || job.status !== "active") {
@@ -146,6 +150,7 @@ export async function POST(request: NextRequest) {
         title: job.title,
         prefecture: job.prefecture,
         city: job.city,
+        letJobId: letJobIdOf(job),
       },
     }
     after(async () => {

@@ -62,4 +62,17 @@ describe("diversifyByCompany", () => {
       new Set(jobs.map((x) => x.id))
     )
   })
+
+  it("対象外にした求人 (紹介求人) は、同じ掲載元が続いても元の順番のまま先頭に残る", () => {
+    const jobs = [
+      j("1", "LET"),
+      j("2", "LET"),
+      j("3", "LET"),
+      j("4", "A"),
+      j("5", "A"),
+      j("6", "B"),
+    ]
+    const result = diversifyByCompany(jobs, 2, (x) => x.companyId === "LET")
+    expect(result.map((x) => x.id)).toEqual(["1", "2", "3", "4", "6", "5"])
+  })
 })

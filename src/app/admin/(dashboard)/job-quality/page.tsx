@@ -1,5 +1,6 @@
 import { requireAdminPage } from "@/lib/admin-page-auth"
 import { prisma } from "@/lib/db"
+import { jobSourceLabel } from "@/lib/let-agency"
 import Link from "next/link"
 import { CloseJobButton } from "./close-button"
 
@@ -105,7 +106,7 @@ export default async function JobQualityPage() {
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 text-xs">
                     <span className="bg-gray-100 px-1.5 py-0.5 font-medium text-gray-600">
-                      {job.source === "direct" ? "認定企業" : "公共求人"}
+                      {jobSourceLabel(job)}
                     </span>
                     <span className="bg-gray-100 px-1.5 py-0.5 font-medium text-gray-600">
                       {job.category}

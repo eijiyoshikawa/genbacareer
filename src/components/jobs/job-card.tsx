@@ -4,6 +4,7 @@ import { CaretRight, SealCheck } from "@phosphor-icons/react/dist/ssr"
 import { getCategoryLabel } from "@/lib/categories"
 import { computeHasConstructionPermit } from "@/lib/gbizinfo"
 import { pickDefaultJobImage } from "@/lib/default-job-images"
+import { jobSourceLabel } from "@/lib/let-agency"
 import { parseVideoUrls } from "@/lib/video-embed"
 import { TagChip } from "./tag-chip"
 import { FavoriteButton } from "./favorite-button"
@@ -155,7 +156,7 @@ export function JobCard({
       <div className="mt-2.5 flex flex-wrap gap-1.5">
         {job.source === "direct" && (
           <TagChip size="sm" tone="new">
-            認定企業
+            {jobSourceLabel(job)}
           </TagChip>
         )}
         <TagChip size="sm" tone="primary">
@@ -215,7 +216,7 @@ export function JobCard({
           <div className="absolute inset-x-0 bottom-0 h-1 bg-brand-yellow-500" />
           {job.source === "direct" && (
             <span className="absolute left-2 top-2 bg-primary-600 px-2 py-0.5 text-[10px] font-bold text-white shadow-sm">
-              認定企業
+              {jobSourceLabel(job)}
             </span>
           )}
           <SnsBadges videoUrls={job.videoUrls} />

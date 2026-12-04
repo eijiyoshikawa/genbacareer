@@ -231,6 +231,7 @@ export async function PUT(
   // 編集後の値で displayPriority を再計算（賃金タイプや明示項目の変更を反映）
   const merged = {
     source: existing.source,
+    companyId: existing.companyId,
     salaryType: data.salaryType !== undefined ? data.salaryType : existing.salaryType,
     salaryMin: data.salaryMin !== undefined ? data.salaryMin : existing.salaryMin,
     salaryMax: data.salaryMax !== undefined ? data.salaryMax : existing.salaryMax,

@@ -13,6 +13,7 @@
 import { type NextRequest } from "next/server"
 import { requireCompanyAuth, isCompanyAuthError } from "@/lib/company-auth"
 import { prisma } from "@/lib/db"
+import { computeDisplayPriority } from "@/lib/job-display-priority"
 
 export const dynamic = "force-dynamic"
 
@@ -61,7 +62,24 @@ export async function POST(
       expiresAt: null,
       viewCount: 0,
       rankScore: 0,
-      displayPriority: 1, // source='direct' のため必ず Tier 1
+      // source='direct' のため Tier 1 (紹介求人の掲載元なら Tier 0)
+      displayPriority: computeDisplayPriority({
+        source: "direct",
+        companyId: ctx.companyId,
+        salaryType: original.salaryType,
+        salaryMin: original.salaryMin,
+        salaryMax: original.salaryMax,
+        employmentType: original.employmentType,
+        workHours: null,
+        workHoursNotes: null,
+        holidays: null,
+        annualHolidays: null,
+        insurance: null,
+        smokingPolicy: null,
+        trialPeriod: null,
+        description: original.description,
+        prefecture: original.prefecture,
+      }),
       // hellowork 拡張フィールドは複製対象外（参照系のため）
     },
   })

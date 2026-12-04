@@ -5,6 +5,8 @@
  * 数値が小さいほど上位表示。
  *
  * 優先度ティア:
+ *   0: 紹介求人                  株式会社LET の人材紹介（人事システム）が扱う求人。常に最上位
+ *                                (2026-12-04 代表依頼。判定は src/lib/let-agency.ts)
  *   1: source='direct'           自社投稿（手入力）の求人
  *   2: monthly + complete        月給制で必須明示 9 項目すべて埋まる
  *   3: monthly (incomplete)      その他の月給制求人
@@ -15,10 +17,14 @@
  * 監査スクリプト (audit-job-disclosures.ts) の findMissingStrict と同じ基準。
  */
 
-export type DisplayPriority = 1 | 2 | 3 | 4 | 5
+import { isLetAgencyCompanyId } from "./let-agency"
+
+export type DisplayPriority = 0 | 1 | 2 | 3 | 4 | 5
 
 export type JobForPriority = {
   source: string
+  /** 掲載元の企業。紹介求人 (LET の人材紹介) の判定に使う。省略時は紹介求人として扱わない */
+  companyId?: string | null
   salaryType: string | null
   salaryMin: number | null
   salaryMax: number | null
@@ -53,6 +59,8 @@ function isCompleteForDisplay(job: JobForPriority): boolean {
 }
 
 export function computeDisplayPriority(job: JobForPriority): DisplayPriority {
+  if (isLetAgencyCompanyId(job.companyId)) return 0
+
   if (job.source === "direct") return 1
 
   if (job.salaryType === "monthly") {

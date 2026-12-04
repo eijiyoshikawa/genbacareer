@@ -472,7 +472,8 @@ model Job {
 
   // 求人一覧の表示順優先度（数値が小さいほど上位）。
   // computeDisplayPriority() で算出し、insert/update 時にセットする。
-  //   1: source='direct'（自社投稿求人）を最優先
+  //   0: 紹介求人（株式会社LET の人材紹介が扱う求人。docs/let-jobs.md）を最上位
+  //   1: source='direct'（自社投稿求人）
   //   2: 月給制 かつ 労働条件 9 項目すべて明示済み
   //   3: その他の月給制求人（不完全）
   //   4: 時給制 / 日給制

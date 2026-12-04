@@ -29,6 +29,7 @@
  */
 
 import { prisma } from "@/lib/db"
+import { LET_AGENCY_COMPANY_ID } from "@/lib/let-agency"
 import {
   renderIndeedFeed,
   type IndeedFeedJob,
@@ -59,6 +60,8 @@ export async function GET(request: NextRequest) {
       where: {
         status: "active",
         source: "direct",
+        // 紹介求人 (LET の人材紹介が扱う求人) は企業名を載せていないため、外部配信しない
+        companyId: { not: LET_AGENCY_COMPANY_ID },
         company: {
           // 課金プランかつ active
           OR: [

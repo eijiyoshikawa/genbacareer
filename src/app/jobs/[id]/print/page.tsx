@@ -19,6 +19,7 @@ import { isValidUuid } from "@/lib/uuid"
 import type { Metadata } from "next"
 import Image from "next/image"
 import { getCategoryLabel } from "@/lib/categories"
+import { jobSourceLabel } from "@/lib/let-agency"
 import { PrintTrigger } from "./print-trigger"
 
 export const dynamic = "force-dynamic"
@@ -147,7 +148,7 @@ export default async function JobPrintPage({ params, searchParams }: Props) {
             </Field>
             <Field label="社会保険">{job.insurance ?? "—"}</Field>
             <Field label="出典">
-              {job.source === "direct" ? "認定企業" : "公共求人"}
+              {jobSourceLabel(job)}
             </Field>
           </section>
 
