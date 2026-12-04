@@ -1,5 +1,10 @@
 import { type NextRequest } from "next/server"
 import { z } from "zod"
+import { isSafeHttpsUrl } from "@/lib/safe-url"
+import {
+  findUnsupportedVideoUrl,
+  UNSUPPORTED_VIDEO_URL_MESSAGE,
+} from "@/lib/video-embed"
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { CONSTRUCTION_CATEGORY_VALUES } from "@/lib/categories"
@@ -27,7 +32,16 @@ const jobSchema = z.object({
   benefits: z.array(z.string()).optional(),
   tags: z.array(z.string()).optional(),
   videoUrls: z.array(z.string().url().max(500)).max(6).optional(),
-  imageUrls: z.array(z.string().url().max(500)).max(12).optional(),
+  // 求人画像は公開ページにそのまま埋め込む。https の公開 URL だけを受け付ける
+  imageUrls: z
+    .array(
+      z
+        .string()
+        .max(500)
+        .refine(isSafeHttpsUrl, "画像 URL は https:// で始まる公開 URL を指定してください")
+    )
+    .max(12)
+    .optional(),
   status: z.enum(["draft", "active", "closed"]).optional(),
 })
 
@@ -96,6 +110,18 @@ export async function POST(request: NextRequest) {
   }
 
   const data = parsed.data
+
+  // 動画 URL は対応サービス (埋め込み表示できるもの) だけを受け付ける。
+  // どの URL が原因か分かるよう、スキーマの汎用エラーとは別に返す。
+  const unsupportedVideoUrl = findUnsupportedVideoUrl(data.videoUrls ?? [])
+  if (unsupportedVideoUrl) {
+    return Response.json(
+      {
+        error: `${UNSUPPORTED_VIDEO_URL_MESSAGE}: ${unsupportedVideoUrl.slice(0, 120)}`,
+      },
+      { status: 400 }
+    )
+  }
 
   if (!(VALID_CATEGORIES as readonly string[]).includes(data.category)) {
     return Response.json(

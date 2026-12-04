@@ -13,8 +13,11 @@ import { z } from "zod"
 import { prisma } from "@/lib/db"
 import { isCompanyAuthError, requireCompanyAuth } from "@/lib/company-auth"
 import { computeRankScore } from "@/lib/ranking"
+import { isSafeHttpsUrl } from "@/lib/safe-url"
 
 export const dynamic = "force-dynamic"
+
+const UNSAFE_URL_MESSAGE = "URL は https:// で始まる公開 URL を指定してください"
 
 const profileSchema = z.object({
   tagline: z.string().max(200).optional().default(""),
@@ -25,9 +28,13 @@ const profileSchema = z.object({
   foundedOn: z.string().max(100).optional().default(""),
   // DB 列は VARCHAR(50)。100 まで通すと 51 文字以上で保存時に 500 になっていた
   employeeCount: z.string().max(50).optional().default(""),
-  logoUrl: urlOrEmpty(),
+  // ロゴ・職場写真は公開ページ / 画像サイトマップ / 構造化データにそのまま出る。
+  // 画面からはアップローダーが返す自社ストレージの URL しか送られないが、API を
+  // 直接呼べば任意の文字列を保存できたため、日程調整 URL と同じ基準で確かめる
+  // (https のみ・localhost やプライベート IP は不可)。
+  logoUrl: safeUrlOrEmpty(),
   photos: z
-    .array(z.string().url().max(500))
+    .array(z.string().max(500).refine(isSafeHttpsUrl, UNSAFE_URL_MESSAGE))
     .max(12)
     .optional()
     .default([]),
@@ -35,9 +42,9 @@ const profileSchema = z.object({
     .array(
       z.object({
         name: z.string().min(1).max(60),
-        // 表示側 (parseSchedulingUrls) は https だけを採用する。http を受け付けると
-        // 「保存できたのに応募者には出ない」状態になる。
-        url: z.string().url().max(500).regex(/^https:\/\//i),
+        // 表示側 (parseSchedulingUrls) と同じ基準で保存時にも確かめる。保存だけ
+        // 緩いと「保存できたのに応募者には出ない」状態になる。
+        url: z.string().max(500).refine(isSafeHttpsUrl, UNSAFE_URL_MESSAGE),
         primary: z.boolean().optional(),
       })
     )
@@ -61,6 +68,15 @@ function urlOrEmpty() {
       (v) => !v || /^https?:\/\//i.test(v),
       "URL は http(s):// で始めてください"
     )
+}
+
+function safeUrlOrEmpty() {
+  return z
+    .string()
+    .max(500)
+    .optional()
+    .default("")
+    .refine((v) => !v || isSafeHttpsUrl(v), UNSAFE_URL_MESSAGE)
 }
 
 function emptyToNull(s: string | undefined): string | null {
