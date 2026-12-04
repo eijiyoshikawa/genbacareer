@@ -18,6 +18,7 @@ import { buildPublicJobOrderBy } from "@/lib/job-sort"
 import { prisma } from "@/lib/db"
 import { mapEmploymentTypeToIndeed } from "@/lib/indeed-feed"
 import { CONSTRUCTION_CATEGORY_VALUES, getCategoryLabel } from "@/lib/categories"
+import { LET_AGENCY_COMPANY_ID } from "@/lib/let-agency"
 
 export const dynamic = "force-dynamic"
 export const revalidate = 3600
@@ -72,6 +73,8 @@ export async function GET() {
       status: "active",
       // ハローワーク取り込み求人は外部配信しない (src/lib/indeed-feed.ts の方針どおり)
       source: "direct",
+      // 紹介求人 (LET の人材紹介が扱う求人) は企業名を載せていないため、外部配信しない
+      companyId: { not: LET_AGENCY_COMPANY_ID },
       category: { in: [...CONSTRUCTION_CATEGORY_VALUES] },
       // 説明文が空の求人は Indeed の品質要件を満たさないので除外
       NOT: { description: null },

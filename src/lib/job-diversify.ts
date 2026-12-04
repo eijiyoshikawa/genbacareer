@@ -13,11 +13,15 @@
  *
  * @param jobs    rankScore desc などで並んだ求人リスト
  * @param window  同一企業を再登場させない直前 N 件 (default: 2)
+ * @param exempt  並べ替えの対象外にする求人。紹介求人 (LET の人材紹介) は掲載元の企業 ID が
+ *                全件同じだが、紹介先はそれぞれ別の会社で、かつ常に最上位に並べる求人なので、
+ *                ここで対象外にして元の順番のまま残す
  * @returns       同一企業が連続しないよう再配置されたリスト
  */
 export function diversifyByCompany<T extends { companyId: string | null }>(
   jobs: T[],
-  window = 2
+  window = 2,
+  exempt: (job: T) => boolean = () => false
 ): T[] {
   if (jobs.length <= window + 1) return jobs
 
@@ -36,6 +40,11 @@ export function diversifyByCompany<T extends { companyId: string | null }>(
   }
 
   for (const job of jobs) {
+    if (exempt(job)) {
+      // 対象外の求人は、その場に置く (直近の企業としても数えない)
+      result.push(job)
+      continue
+    }
     if (recentlySeen(job.companyId)) {
       deferred.push(job)
     } else {

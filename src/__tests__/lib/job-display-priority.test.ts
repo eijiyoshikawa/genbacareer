@@ -3,6 +3,7 @@ import {
   computeDisplayPriority,
   type JobForPriority,
 } from "@/lib/job-display-priority"
+import { LET_AGENCY_COMPANY_ID } from "@/lib/let-agency"
 
 const completeMonthly: JobForPriority = {
   source: "hellowork",
@@ -118,5 +119,24 @@ describe("computeDisplayPriority", () => {
     expect(
       computeDisplayPriority({ ...completeMonthly, insurance: "  " })
     ).toBe(3)
+  })
+
+  it("Tier 0: 紹介求人 (LET の人材紹介) は、ほかの条件によらず最上位", () => {
+    expect(
+      computeDisplayPriority({
+        ...completeMonthly,
+        source: "direct",
+        companyId: LET_AGENCY_COMPANY_ID,
+        salaryType: null,
+        salaryMin: null,
+      })
+    ).toBe(0)
+  })
+
+  it("掲載元がほかの企業・未指定なら、これまでどおりの段になる", () => {
+    const other = "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b"
+    expect(computeDisplayPriority({ ...completeMonthly, source: "direct", companyId: other })).toBe(1)
+    expect(computeDisplayPriority({ ...completeMonthly, source: "direct", companyId: null })).toBe(1)
+    expect(computeDisplayPriority({ ...completeMonthly, companyId: other })).toBe(2)
   })
 })

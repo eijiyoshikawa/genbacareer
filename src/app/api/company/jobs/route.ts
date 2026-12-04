@@ -147,6 +147,7 @@ export async function POST(request: NextRequest) {
       publishedAt: data.status === "active" ? new Date() : null,
       displayPriority: computeDisplayPriority({
         source: "direct",
+        companyId: ctx.companyId,
         salaryType: data.salaryType ?? null,
         salaryMin: data.salaryMin ?? null,
         salaryMax: data.salaryMax ?? null,
@@ -160,7 +161,7 @@ export async function POST(request: NextRequest) {
         trialPeriod: null,
         description: data.description ?? null,
         prefecture: data.prefecture,
-      }), // source='direct' のため常に Tier 1 になるが、将来の優先度ロジック変更に追従できるよう関数経由でセット
+      }), // source='direct' のため Tier 1 (紹介求人の掲載元なら Tier 0)。優先度ロジックの変更に追従できるよう関数経由でセット
     },
   })
 

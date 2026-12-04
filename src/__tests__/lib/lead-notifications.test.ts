@@ -48,6 +48,20 @@ describe("notifyNewLead", () => {
     expect(body.blocks).toBeInstanceOf(Array)
   })
 
+  it("紹介求人への応募なら、人事システムの求人へのリンクを通知に付ける", async () => {
+    process.env.LEAD_NOTIFY_SLACK_WEBHOOK = "https://hooks.slack.test/abc"
+    const mockFetch = vi.fn().mockResolvedValue({ ok: true } as Response)
+    vi.stubGlobal("fetch", mockFetch)
+    const { notifyNewLead } = await import("../../lib/lead-notifications")
+    const letJobId = "11111111-1111-4111-8111-111111111111"
+    await notifyNewLead({ ...samplePayload, job: { ...samplePayload.job, letJobId } })
+    await notifyNewLead(samplePayload)
+    const bodies = mockFetch.mock.calls.map(([, init]) => String((init as RequestInit).body))
+    expect(bodies[0]).toContain(`https://jinji.let-inc.net/jobs/${letJobId}`)
+    expect(bodies[0]).toContain("紹介求人")
+    expect(bodies[1]).not.toContain("jinji.let-inc.net")
+  })
+
   it("LEAD_NOTIFY_EMAILS にカンマ区切りで複数指定", async () => {
     process.env.LEAD_NOTIFY_EMAILS = "ops@example.com, sales@example.com,invalid-email"
     // SendGrid キー無し → dev fallback (sendEmail はログのみ)

@@ -50,6 +50,11 @@ import { VideoGallery } from "@/components/jobs/video-gallery"
 import { ClientErrorBoundary } from "@/components/error-boundary"
 import { MapEmbed } from "@/components/jobs/map-embed"
 import { isValidUuid } from "@/lib/uuid"
+import {
+  LET_AGENCY_LABEL,
+  LET_AGENCY_NOTICE,
+  isLetAgencyCompanyId,
+} from "@/lib/let-agency"
 
 type Props = {
   params: Promise<{ id: string }>
@@ -343,6 +348,8 @@ export default async function JobDetailPage({ params, searchParams }: Props) {
   const heroPhoto = photos[0] ?? pickDefaultJobImage(job.id)
 
   const mapAddress = buildMapAddress(job.address, job.prefecture, job.city)
+  // 紹介求人 (LET の人材紹介が扱う求人): ラベルと注記を出し分ける
+  const isAgencyJob = isLetAgencyCompanyId(job.company?.id)
 
   const tocItems = buildTocItems({
     hasRecommendation: !!recommendation,
@@ -506,7 +513,7 @@ export default async function JobDetailPage({ params, searchParams }: Props) {
                 <div className="flex items-center gap-2 flex-wrap text-xs">
                   {job.source === "direct" ? (
                     <span className="inline-flex items-center gap-1 bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-800">
-                      認定企業
+                      {isAgencyJob ? LET_AGENCY_LABEL : "認定企業"}
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-1 bg-gray-50 px-1.5 py-0.5 text-[10px] font-medium text-gray-500">
@@ -547,7 +554,8 @@ export default async function JobDetailPage({ params, searchParams }: Props) {
                       <p className="font-medium text-gray-900 line-clamp-1">
                         {job.company.name}
                       </p>
-                      {(job.company.prefecture || job.company.city) && (
+                      {/* 紹介求人では掲載元 (LET) の所在地を出さない (勤務地と取り違えないため) */}
+                      {!isAgencyJob && (job.company.prefecture || job.company.city) && (
                         <p className="text-xs text-gray-500 line-clamp-1">
                           {[
                             job.company.prefecture,
@@ -559,6 +567,13 @@ export default async function JobDetailPage({ params, searchParams }: Props) {
                       )}
                     </div>
                   </div>
+                )}
+
+                {/* 紹介求人の注記 (職業紹介事業者の表示・企業名を載せていない理由) */}
+                {isAgencyJob && (
+                  <p className="border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs leading-relaxed text-emerald-900">
+                    {LET_AGENCY_NOTICE}
+                  </p>
                 )}
 
                 {/* Quick info row */}

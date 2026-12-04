@@ -12,6 +12,7 @@
  */
 
 import { sendEmail } from "./email"
+import { LET_AGENCY_LABEL, letJobAdminUrl } from "./let-agency"
 
 const SITE_URL = process.env.NEXT_PUBLIC_BASE_URL ?? "https://www.genbacareer.jp"
 
@@ -22,7 +23,14 @@ export interface LeadNotificationPayload {
   email: string
   experienceYears: number | null
   notes: string | null
-  job: { id: string; title: string; prefecture: string; city: string | null } | null
+  job: {
+    id: string
+    title: string
+    prefecture: string
+    city: string | null
+    /** 紹介求人 (LET の人材紹介が扱う求人) への応募なら、人事システムの求人 ID */
+    letJobId?: string | null
+  } | null
 }
 
 /** 全チャネルへ並列通知。fire-and-forget 推奨。 */
@@ -83,7 +91,7 @@ function buildSlackBlocks(p: LeadNotificationPayload): unknown[] {
             type: "section",
             text: {
               type: "mrkdwn",
-              text: `*応募求人:* <${SITE_URL}/jobs/${p.job.id}|${escapeSlack(p.job.title)}>\n${p.job.prefecture}${p.job.city ? ` ${p.job.city}` : ""}`,
+              text: `*応募求人:* <${SITE_URL}/jobs/${p.job.id}|${escapeSlack(p.job.title)}>\n${p.job.prefecture}${p.job.city ? ` ${p.job.city}` : ""}${p.job.letJobId ? `\n*${LET_AGENCY_LABEL}:* <${letJobAdminUrl(p.job.letJobId)}|人事システムの求人を開く>` : ""}`,
             },
           },
         ]
@@ -133,7 +141,7 @@ async function notifyEmail(p: LeadNotificationPayload): Promise<void> {
 function buildEmailHtml(p: LeadNotificationPayload): string {
   const adminUrl = `${SITE_URL}/admin/line-leads`
   const jobBlock = p.job
-    ? `<tr><th align="left">応募求人</th><td><a href="${SITE_URL}/jobs/${p.job.id}">${escapeHtml(p.job.title)}</a> (${escapeHtml(p.job.prefecture)}${p.job.city ? ` ${escapeHtml(p.job.city)}` : ""})</td></tr>`
+    ? `<tr><th align="left">応募求人</th><td><a href="${SITE_URL}/jobs/${p.job.id}">${escapeHtml(p.job.title)}</a> (${escapeHtml(p.job.prefecture)}${p.job.city ? ` ${escapeHtml(p.job.city)}` : ""})${p.job.letJobId ? `<br>${LET_AGENCY_LABEL}: <a href="${escapeHtml(letJobAdminUrl(p.job.letJobId))}">人事システムの求人を開く</a>` : ""}</td></tr>`
     : ""
   const notesBlock = p.notes
     ? `<tr><th align="left">備考</th><td><pre style="white-space:pre-wrap;font-family:inherit;margin:0">${escapeHtml(p.notes)}</pre></td></tr>`

@@ -14,6 +14,7 @@ import { isValidUuid } from "@/lib/uuid"
 import Link from "next/link"
 import { ArrowLeft, X, MapPin, Money, Buildings } from "@phosphor-icons/react/dist/ssr"
 import { getCategoryLabel } from "@/lib/categories"
+import { jobSourceLabel } from "@/lib/let-agency"
 import type { Metadata } from "next"
 
 export const dynamic = "force-dynamic"
@@ -147,7 +148,7 @@ export default async function CompareJobsPage({ searchParams }: Props) {
             <Row label="出典">
               {jobs.map((job) => (
                 <td key={job.id} className="px-3 py-2 border-b text-xs text-gray-700">
-                  {job.source === "direct" ? "認定企業" : "公共求人"}
+                  {jobSourceLabel(job)}
                 </td>
               ))}
             </Row>

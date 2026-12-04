@@ -6,6 +6,7 @@ import { CONSTRUCTION_CATEGORY_VALUES, getCategoryLabel } from "@/lib/categories
 import { publishedArticleFilter } from "@/lib/articles"
 import { withTimeout } from "@/lib/with-timeout"
 import { diversifyByCompany } from "@/lib/job-diversify"
+import { isLetAgencyCompanyId } from "@/lib/let-agency"
 import {
   Search,
   Building2,
@@ -470,7 +471,12 @@ export default async function HomePage() {
 
   // A4: 同一企業の連続表示を抑制した上で、表示用 6 件に絞る
   // メインのランキングは 6 件、サイドバー「注目求人」は 7 件使うため余裕を持って確保
-  const diversifiedRecommendedJobs = diversifyByCompany(recommendedJobs).slice(0, 8)
+  // 紹介求人 (LET の人材紹介) は掲載元の企業 ID が全件同じなので、並べ替えの対象外にして最上位のまま残す
+  const diversifiedRecommendedJobs = diversifyByCompany(
+    recommendedJobs,
+    2,
+    (job) => isLetAgencyCompanyId(job.companyId)
+  ).slice(0, 8)
 
 
   // 職種別の平均月給（給与相場グラフ用）。月給制・提示額ありの公開求人から算出。
