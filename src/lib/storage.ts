@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto"
 import { createClient } from "@supabase/supabase-js"
 
 function getSupabaseClient() {
@@ -20,6 +21,24 @@ const ALLOWED_MIME_TYPES = [
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document", // .docx
 ]
 
+/**
+ * 履歴書・職務経歴書の保存パスを作る。
+ *
+ * 以前は `${userId}/${fileType}/${Date.now()}.${ext}` で、時刻 (ミリ秒) 以外に
+ * 変わる部分が無かった。ファイルは公開 URL で配るため、userId が分かれば
+ * アップロード時刻を総当たりするだけで他人の履歴書 (氏名・住所・電話番号) に
+ * 届き得た。推測できない乱数 (128 bit) をパスに含める。
+ * 既存ファイルのパスは変えない (DB に保存済みの URL をそのまま使う)。
+ */
+export function buildDocumentPath(
+  userId: string,
+  fileType: "resume" | "cv" | "other",
+  ext: "pdf" | "docx"
+): string {
+  const token = randomBytes(16).toString("hex")
+  return `${userId}/${fileType}/${Date.now()}-${token}.${ext}`
+}
+
 export async function uploadFile(
   userId: string,
   file: File,
@@ -36,7 +55,7 @@ export async function uploadFile(
   // 拡張子は MIME から決める。ファイル名から取ると、拡張子の無い長い名前で
   // パス (= 公開 URL, VarChar(500)) が上限を超え、記録に失敗していた。
   const ext = file.type === "application/pdf" ? "pdf" : "docx"
-  const path = `${userId}/${fileType}/${Date.now()}.${ext}`
+  const path = buildDocumentPath(userId, fileType, ext)
 
   const { error } = await getSupabaseClient().storage
     .from(BUCKET_NAME)
