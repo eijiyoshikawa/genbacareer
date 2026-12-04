@@ -104,6 +104,52 @@ describe("fallbackSalary", () => {
   it("returns null when no salary found", () => {
     expect(fallbackSalary("詳細はお問い合わせください", empty)).toEqual(empty)
   })
+
+  // 回帰テスト: 「から」は 2 文字のつなぎなのに文字クラス [〜~から-] に入れていたため
+  // 「か」「ら」の 1 文字ずつにしか反応せず、「から」で繋がれた上限が消えていた。
+  describe("「から」で繋いだレンジ (回帰)", () => {
+    it.each([
+      ["月給250,000円から300,000円", { min: 250000, max: 300000, type: "monthly" }],
+      ["月給 250,000円 から 300,000円", { min: 250000, max: 300000, type: "monthly" }],
+      ["時給1,200円から1,500円", { min: 1200, max: 1500, type: "hourly" }],
+      ["日給12,000円から15,000円", { min: 12000, max: 15000, type: "daily" }],
+      ["年収300万円から400万円", { min: 3000000, max: 4000000, type: "annual" }],
+    ])("%s", (text, expected) => {
+      expect(fallbackSalary(text, empty)).toEqual(expected)
+    })
+
+    it("「から」の後ろに金額が無ければ下限だけを返す", () => {
+      expect(fallbackSalary("月給250,000円から（経験により優遇）", empty)).toEqual({
+        min: 250000,
+        max: null,
+        type: "monthly",
+      })
+    })
+
+    it("「から」の後ろの金額でない数字を上限にしない", () => {
+      expect(
+        fallbackSalary("月給200,000円から 3ヶ月は試用期間", empty)
+      ).toEqual({ min: 200000, max: null, type: "monthly" })
+    })
+
+    it("「か」1 文字はレンジのつなぎとして扱わない", () => {
+      expect(fallbackSalary("月給250,000円か300,000円", empty)).toEqual({
+        min: 250000,
+        max: null,
+        type: "monthly",
+      })
+    })
+  })
+
+  // 全角チルダ「～」(U+FF5E) は波ダッシュ「〜」(U+301C) と見た目が同じで、
+  // 求人原稿ではこちらが使われることも多い。同じつなぎとして読む。
+  it.each([
+    ["月給250,000円～300,000円", { min: 250000, max: 300000, type: "monthly" }],
+    ["年収300万円～400万円", { min: 3000000, max: 4000000, type: "annual" }],
+    ["月給250,000円-300,000円", { min: 250000, max: 300000, type: "monthly" }],
+  ])("extracts range with other separators: %s", (text, expected) => {
+    expect(fallbackSalary(text, empty)).toEqual(expected)
+  })
 })
 
 describe("extractWorkConditions", () => {
@@ -125,6 +171,17 @@ describe("extractWorkConditions", () => {
       accessNote: null,
       insurance: null,
     })
+  })
+
+  // 回帰テスト: 給与と同じく「から」が文字クラスに入っていて読めていなかった。
+  it.each([
+    ["勤務時間 9:00から18:00", "9:00〜18:00"],
+    ["勤務時間 8:00 から 17:00", "8:00〜17:00"],
+    ["8:00～17:00", "8:00〜17:00"],
+    ["8：00－17：00", "8:00〜17:00"],
+    ["8:30-17:30", "8:30〜17:30"],
+  ])("extracts working hours range: %s", (text, expected) => {
+    expect(extractWorkConditions(text).workingHours).toBe(expected)
   })
 
   it("falls back to per-insurance bundle when 完備 not stated", () => {
