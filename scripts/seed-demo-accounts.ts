@@ -4,12 +4,15 @@
  * 仮の デモ企業アカウント + デモ求職者アカウント を生成する。
  *
  * 実行方法:
- *   pnpm tsx --env-file=.env.local scripts/seed-demo-accounts.ts
+ *   DEMO_ACCOUNT_PASSWORD='(12 文字以上)' pnpm tsx scripts/seed-demo-accounts.ts
+ *   （.env.local に DEMO_ACCOUNT_PASSWORD を書いておいてもよい）
  *
  * 冪等: 既に同じ email のアカウントがあれば updateOrCreate でパスワードと内容を更新する。
  * 何度実行しても結果は同じ。
  *
- * 出力に表示されるパスワードはコンソールに 1 度だけ表示される。控えてください。
+ * パスワードは環境変数 DEMO_ACCOUNT_PASSWORD から読む。スクリプトには書かない
+ * （このリポジトリは公開されているため、書いた値は誰でも読める）。
+ * 未設定・短すぎる場合は何も書き込まずに終了する。値は画面にも表示しない。
  */
 
 import { readFileSync, existsSync } from "node:fs"
@@ -41,11 +44,31 @@ loadDotEnv()
 // ============================================================
 const COMPANY_EMAIL = "demo-company@genbacareer.jp"
 const SEEKER_EMAIL = "demo-seeker@genbacareer.jp"
-const COMMON_PASSWORD = "GenbaDemo2025!"
-
+const PASSWORD_ENV = "DEMO_ACCOUNT_PASSWORD"
+const PASSWORD_MIN_LENGTH = 12
 const DEMO_COMPANY_NAME = "デモ建設株式会社"
 
+/**
+ * デモアカウント共通のパスワードを環境変数から読む。
+ * 未設定・短すぎる値のまま DB を書き換えないよう、DB に触る前に呼ぶ。
+ */
+function readDemoPassword(): string {
+  const value = process.env[PASSWORD_ENV] ?? ""
+  if (value.length < PASSWORD_MIN_LENGTH) {
+    console.error(
+      `✖ 環境変数 ${PASSWORD_ENV} を ${PASSWORD_MIN_LENGTH} 文字以上で設定してください。`
+    )
+    console.error(
+      `  例: ${PASSWORD_ENV}='...' pnpm tsx scripts/seed-demo-accounts.ts`
+    )
+    process.exit(1)
+  }
+  return value
+}
+
 async function main() {
+  const demoPassword = readDemoPassword()
+
   // 動的 import: loadDotEnv() の後に Prisma を読み込む（接続文字列を確実に反映）。
   // トップレベル await を避けるため main 内で import する。
   const { prisma } = await import("../src/lib/db")
@@ -53,7 +76,7 @@ async function main() {
 
   console.log("→ デモアカウント seed 開始")
 
-  const passwordHash = await bcrypt.hash(COMMON_PASSWORD, 10)
+  const passwordHash = await bcrypt.hash(demoPassword, 10)
 
   // ============================================================
   // 1) デモ企業 + CompanyUser
@@ -255,14 +278,14 @@ async function main() {
   console.log("【企業デモ】")
   console.log(`  URL:      https://www.genbacareer.jp/company/login`)
   console.log(`  email:    ${COMPANY_EMAIL}`)
-  console.log(`  password: ${COMMON_PASSWORD}`)
+  console.log(`  password: (環境変数 ${PASSWORD_ENV} に設定した値)`)
   console.log(`  ロール:   company_admin`)
   console.log(`  会社名:   ${DEMO_COMPANY_NAME}`)
   console.log("")
   console.log("【求職者デモ】")
   console.log(`  URL:      https://www.genbacareer.jp/login`)
   console.log(`  email:    ${SEEKER_EMAIL}`)
-  console.log(`  password: ${COMMON_PASSWORD}`)
+  console.log(`  password: (環境変数 ${PASSWORD_ENV} に設定した値)`)
   console.log(`  ロール:   seeker`)
   console.log("==========================================================")
 
