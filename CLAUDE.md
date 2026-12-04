@@ -57,6 +57,13 @@
 - 外部の求人サイト向けフィード（`/feed/indeed.xml`・`/jobs.xml`）には紹介求人を出さない
 - 建設の 8 職種に当てはまらない求人は取り込まない（`mapLetCategory`。上の「非建設業求人の混入防止」と同じ考え方）
 
+## 管理画面のハブログイン（2026-12-04 代表依頼）
+- LET 経営ハブ（hub.let-inc.net）のカードから `/admin` に入れる。仕組み・設定・安全面の決めごとは `docs/hub-login.md`、
+  実装は `src/lib/hub-sso.ts`・`src/lib/hub-sso-login.ts`・`src/app/api/admin/hub-login/route.ts`
+- 秘密は専用の `GENBACAREER_SSO_SECRET`（ハブと同じ値）。ハブの `HUB_SESSION_SECRET` を持ち込まない
+- `src/lib/auth.ts` の `signIn` コールバックで、自動ユーザー作成の除外から `admin-hub` を外さない
+- チケットの期限（60 秒）・1 回限り・ハブ経由セッションの 12 時間を緩めるときは、先に持ち主へ確認する
+
 ## 定期バグ検査ルーティンでの確認事項
 「バグがないか確認・修正して」系のタスク（定期実行含む）では、通常のビルド/lint/test/本番ログ確認に加えて、以下も毎回チェックする:
 
