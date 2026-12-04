@@ -47,6 +47,7 @@ import { CompanyOverview } from "@/components/jobs/company-overview"
 import { pickDefaultJobImage } from "@/lib/default-job-images"
 import { PhotoGallery } from "@/components/jobs/photo-gallery"
 import { VideoGallery } from "@/components/jobs/video-gallery"
+import { isAllowedVideoUrl } from "@/lib/video-embed"
 import { ClientErrorBoundary } from "@/components/error-boundary"
 import { MapEmbed } from "@/components/jobs/map-embed"
 import { isValidUuid } from "@/lib/uuid"
@@ -422,8 +423,12 @@ export default async function JobDetailPage({ params, searchParams }: Props) {
         dangerouslySetInnerHTML={{ __html: toJsonLdScript(breadcrumb) }}
       />
       {/* VideoObject: 動画つき求人で「動画あり」リッチリザルトを狙う */}
-      {job.videoUrls.length > 0 &&
-        job.videoUrls.slice(0, 3).map((videoUrl) => (
+      {/* 対応サービスの動画だけを出す (保存済みの対応外 URL を検索エンジンに渡さない)。
+          募集終了の求人は検索に出さないので、動画の構造化データも出さない。 */}
+      {(job.status === "active" ? job.videoUrls : [])
+        .filter(isAllowedVideoUrl)
+        .slice(0, 3)
+        .map((videoUrl) => (
           <script
             key={videoUrl}
             type="application/ld+json"

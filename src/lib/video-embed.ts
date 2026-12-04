@@ -39,6 +39,10 @@ export function parseVideoUrl(raw: string): VideoEmbed | null {
     return null
   }
 
+  // http(s) 以外 (javascript: / data: など) は、ホスト名が一致して見えても扱わない。
+  // originalUrl はそのままリンク先に使う。
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null
+
   const host = url.hostname.toLowerCase().replace(/^www\./, "")
 
   // YouTube
@@ -139,3 +143,23 @@ export function parseVideoUrls(urls: string[]): VideoEmbed[] {
     .map((u) => parseVideoUrl(u))
     .filter((v): v is VideoEmbed => v !== null)
 }
+
+/**
+ * 求人に登録できる動画 URL か (= 埋め込み表示できる対応サービスの動画ページか)。
+ *
+ * 以前は URL の形をしていれば何でも保存でき、対応外の URL は求人ページには
+ * 表示されない一方で、構造化データ (VideoObject) と動画サイトマップには
+ * そのまま出ていた。無関係な外部ページを genbacareer.jp の求人の「紹介動画」
+ * として検索エンジンに渡せてしまうため、保存時と出力時の両方でこれを通す。
+ */
+export function isAllowedVideoUrl(raw: string): boolean {
+  return parseVideoUrl(raw) !== null
+}
+
+/** 登録できない動画 URL のうち最初の 1 件を返す (すべて登録できるなら null)。 */
+export function findUnsupportedVideoUrl(urls: readonly string[]): string | null {
+  return urls.find((u) => !isAllowedVideoUrl(u)) ?? null
+}
+
+export const UNSUPPORTED_VIDEO_URL_MESSAGE =
+  "動画・SNS URL は YouTube / TikTok / Vimeo / Instagram の動画ページの URL を入力してください（短縮 URL やチャンネルのトップページは登録できません）"
