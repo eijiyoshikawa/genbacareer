@@ -9,6 +9,12 @@ import { prisma } from "./db"
 import { checkRateLimit } from "./rate-limit"
 import { bindLineUserToAccount } from "./line-link"
 import { ensureSchema } from "./ensure-schema"
+import {
+  HUB_ADMIN_SESSION_MS,
+  isHubSessionExpired,
+  isHubSsoEnabled,
+} from "./hub-sso"
+import { loginWithHubTicket } from "./hub-sso-login"
 import { createHash } from "node:crypto"
 
 /**
@@ -138,6 +144,30 @@ if (process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD_HASH) {
           name: "管理者",
           role: "admin" as const,
         }
+      },
+    })
+  )
+}
+
+// LET 経営ハブ (hub.let-inc.net) からの管理者ログイン。
+// ハブが発行した 60 秒有効・1 回限りのチケットを /api/admin/hub-login が受け取り、
+// ここで検証する。GENBACAREER_SSO_SECRET が未設定なら登録しない (= 無効)。
+if (isHubSsoEnabled()) {
+  providers.push(
+    Credentials({
+      id: "admin-hub",
+      name: "LET 経営ハブからログイン",
+      credentials: {
+        ticket: { label: "チケット", type: "text" },
+      },
+      async authorize(credentials, req) {
+        assertAuthRateLimit(req, "admin-hub")
+        const result = await loginWithHubTicket(credentials?.ticket, {
+          ipAddress: getIpFromRequest(req),
+          userAgent: req?.headers.get("user-agent") ?? null,
+        })
+        if (!result.ok) throw new AuthCodeError(result.code)
+        return result.user
       },
     })
   )
@@ -340,11 +370,14 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
       // Auto-create user record for OAuth sign-ins
       // admin-credentials も除外: admin ログイン直後にこの分岐に入ると、
       // role を "seeker" に上書きされて /admin から弾かれるバグ防止 (旧 #123)
+      // admin-hub (ハブからの管理者ログイン) も同じ理由で除外する。除外し忘れると
+      // ハブのメールアドレスで求職者アカウントが作られ、管理者ではなく求職者になる。
       if (
         account?.provider &&
         account.provider !== "seeker-credentials" &&
         account.provider !== "company-credentials" &&
-        account.provider !== "admin-credentials"
+        account.provider !== "admin-credentials" &&
+        account.provider !== "admin-hub"
       ) {
         // 方法A: LINE ログインは、まず lineUserId で既存アカウントを検索する。
         // Google / メールで登録し「LINE 連携」済みのアカウントがあれば、
@@ -495,7 +528,12 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
         token.companyId = (user as { companyId?: string }).companyId
         token.mustChangePassword =
           (user as { mustChangePassword?: boolean }).mustChangePassword ?? false
+        if ((user as { viaHub?: boolean }).viaHub) {
+          token.hubExp = Date.now() + HUB_ADMIN_SESSION_MS
+        }
       }
+      // ハブ経由の管理者セッションは 12 時間で切る (理由は HUB_ADMIN_SESSION_MS)
+      if (isHubSessionExpired(token.hubExp)) return null
       // PW 変更後の update() 呼び出しでフラグを下げる。
       // クライアントから update() を呼ぶだけで初回 PW 変更の強制を外せないよう、
       // 企業ユーザーは DB の実フラグを読み直す (読めなければ現状維持)。
