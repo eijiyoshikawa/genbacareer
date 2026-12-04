@@ -168,6 +168,30 @@ export function extractTags(...texts: Array<string | null | undefined>): string[
 // 給与フォールバック抽出（取り込み時）
 // ========================================
 
+// レンジのつなぎ（「250,000円〜300,000円」「9:00から18:00」）。
+// 「から」は 2 文字なので文字クラス [...] には入れられない。以前は [〜~から-] と
+// 書いていたため「か」「ら」の 1 文字ずつにしか反応せず、「から」で繋がれた給与・
+// 勤務時間の上限が丸ごと落ちていた（逆に「円か300,000円」のような別の文には反応していた）。
+// 全角チルダ「～」(U+FF5E) と全角ハイフン「－」も、波ダッシュ「〜」(U+301C) と
+// 見た目が同じつなぎとして求人原稿で使われるため、同じ扱いにする。
+const RANGE_SEP = "(?:〜|～|~|から|-|－)"
+
+function wageRangePattern(label: "月給" | "時給" | "日給"): RegExp {
+  return new RegExp(
+    `${label}[\\s　]*([\\d,，]+)\\s*円?(?:\\s*${RANGE_SEP}\\s*([\\d,，]+)\\s*円?)?`
+  )
+}
+
+const MONTHLY_PATTERN = wageRangePattern("月給")
+const HOURLY_PATTERN = wageRangePattern("時給")
+const DAILY_PATTERN = wageRangePattern("日給")
+const ANNUAL_RANGE_PATTERN = new RegExp(
+  `年収[\\s　]*([\\d,，]+)(?:\\s*万円?)?\\s*${RANGE_SEP}\\s*([\\d,，]+)\\s*万円?`
+)
+const WORKING_HOURS_PATTERN = new RegExp(
+  `(\\d{1,2}[:：]\\d{2})\\s*${RANGE_SEP}\\s*(\\d{1,2}[:：]\\d{2})`
+)
+
 /**
  * salary{Min,Max} が null の場合に description / requirements から
  * 金額表記を抽出して埋める。
@@ -177,7 +201,7 @@ export function extractTags(...texts: Array<string | null | undefined>): string[
  * - 時給: `時給\s*\d{2,4}円`
  * - 日給: `日給\s*\d{1,2}[,，]?\d{3}円`
  * - 年収: `年収\s*\d{2,4}万円`
- * - レンジ: `〜` / `~` / `から` で繋がれた 2 値
+ * - レンジ: `〜` / `～` / `~` / `から` / `-` で繋がれた 2 値
  */
 export function fallbackSalary(
   text: string | null | undefined,
@@ -187,19 +211,17 @@ export function fallbackSalary(
   if (!text) return current
 
   // 月給優先で探す（最も一般的）
-  const monthly = matchSalary(text, /月給[\s　]*([\d,，]+)\s*円?(?:\s*[〜~から-]\s*([\d,，]+)\s*円?)?/, "monthly")
+  const monthly = matchSalary(text, MONTHLY_PATTERN, "monthly")
   if (monthly) return monthly
 
-  const hourly = matchSalary(text, /時給[\s　]*([\d,，]+)\s*円?(?:\s*[〜~から-]\s*([\d,，]+)\s*円?)?/, "hourly")
+  const hourly = matchSalary(text, HOURLY_PATTERN, "hourly")
   if (hourly) return hourly
 
-  const daily = matchSalary(text, /日給[\s　]*([\d,，]+)\s*円?(?:\s*[〜~から-]\s*([\d,，]+)\s*円?)?/, "daily")
+  const daily = matchSalary(text, DAILY_PATTERN, "daily")
   if (daily) return daily
 
   // 年収（万円単位）— レンジを先に試して、無ければ単一値
-  const annualRange = text.match(
-    /年収[\s　]*([\d,，]+)(?:\s*万円?)?\s*[〜~から-]\s*([\d,，]+)\s*万円?/
-  )
+  const annualRange = text.match(ANNUAL_RANGE_PATTERN)
   if (annualRange) {
     return {
       min: parseInt(annualRange[1].replace(/[,，]/g, ""), 10) * 10000,
@@ -228,8 +250,14 @@ function matchSalary(
   if (!m) return null
   const min = parseInt(m[1].replace(/[,，]/g, ""), 10)
   if (Number.isNaN(min) || min <= 0) return null
-  const max = m[2] ? parseInt(m[2].replace(/[,，]/g, ""), 10) : null
-  return { min, max: Number.isNaN(max ?? 0) ? null : max, type }
+  const parsedMax = m[2] ? parseInt(m[2].replace(/[,，]/g, ""), 10) : null
+  // 下限より小さい「上限」は金額ではない（「月給200,000円から 3ヶ月は試用期間」の 3 など）。
+  // つなぎに「から」を認めたぶん後続の数字を拾いやすくなるため、ここで落とす。
+  const max =
+    parsedMax !== null && !Number.isNaN(parsedMax) && parsedMax >= min
+      ? parsedMax
+      : null
+  return { min, max, type }
 }
 
 // ========================================
@@ -260,9 +288,7 @@ export function extractWorkConditions(
   }
 
   // 勤務時間: HH:MM〜HH:MM
-  const hoursMatch = haystack.match(
-    /(\d{1,2}[:：]\d{2})\s*[〜~から-]\s*(\d{1,2}[:：]\d{2})/
-  )
+  const hoursMatch = haystack.match(WORKING_HOURS_PATTERN)
   const workingHours = hoursMatch
     ? `${hoursMatch[1].replace("：", ":")}〜${hoursMatch[2].replace("：", ":")}`
     : null
