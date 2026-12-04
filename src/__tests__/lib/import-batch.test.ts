@@ -432,5 +432,46 @@ describe("inferCategory", () => {
       expect(inferCategory("引越スタッフ・ドライバー", "建物内での搬入あり")).toBe(null)
       expect(inferCategory("郵便配達員", null)).toBe(null)
     })
+
+    it("excludes 物流・倉庫系 jobs (建設業特化の再徹底)", () => {
+      expect(inferCategory("一般貨物ドライバー", "各地への輸送業務")).toBe(null)
+      expect(
+        inferCategory("フォークリフトオペレーター", "倉庫内での建築資材の入出庫")
+      ).toBe(null)
+      expect(inferCategory("倉庫内ピッキングスタッフ", null)).toBe(null)
+      expect(inferCategory("仕分けスタッフ", "建材の仕分け作業")).toBe(null)
+      expect(inferCategory("運行管理者（ダンプ配車）", null)).toBe(null)
+    })
+
+    it("does not pass generic freight via 「物流現場」「配送資材」 words", () => {
+      // 「現場」「資材」の単独語は一般運送求人にも登場するため driver 判定を通過しない
+      expect(
+        inferCategory(
+          "中型トラックドライバー",
+          "物流現場での積み込み、配送資材の管理をお任せします"
+        )
+      ).toBe(null)
+      expect(
+        inferCategory("大型トラック運転手", "道路工事による迂回ルートあり")
+      ).toBe(null)
+      // 建設資材・建材・建設現場の複合語は引き続き対象
+      expect(
+        inferCategory("トラックドライバー", "建材を建築現場へ配送します")
+      ).toBe("driver")
+      expect(inferCategory("ダンプ運転手（土砂運搬）", null)).toBe("driver")
+      expect(
+        inferCategory("トラックドライバー", "建設資材を現場へ配送")
+      ).toBe("driver")
+    })
+
+    it("excludes 警備・清掃 jobs even at construction sites", () => {
+      // 交通誘導警備は工事現場常駐でも警備業（建設業ではない）
+      expect(inferCategory("交通誘導警備員", "建設現場での交通誘導")).toBe(null)
+      expect(inferCategory("警備スタッフ", "工事現場の警備")).toBe(null)
+      expect(inferCategory("施設警備員", null)).toBe(null)
+      expect(inferCategory("清掃スタッフ", "ビル清掃業務")).toBe(null)
+      expect(inferCategory("ハウスクリーニングスタッフ", null)).toBe(null)
+      expect(inferCategory("日常清掃員", null)).toBe(null)
+    })
   })
 })
