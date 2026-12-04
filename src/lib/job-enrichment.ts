@@ -176,10 +176,29 @@ export function extractTags(...texts: Array<string | null | undefined>): string[
 // 見た目が同じつなぎとして求人原稿で使われるため、同じ扱いにする。
 const RANGE_SEP = "(?:〜|～|~|から|-|－)"
 
+// 金額 1 つ分。「250,000円」「25万円」「1.2万円」「20万5千円」「20万5,000円」「9千円」を読む。
+// 以前は数字の直後の「万」「千」を読まず、「月給25万円」を 25 円、「日給1.2万円」を 1 円としていた。
+// グループ: 1=数値 / 2=万 / 3=万の後ろの端数 / 4=端数の千 / 5=千 / 6=円
+// 端数は「万」の直後に続き、後ろが「円」のときだけ読む（「25万 3ヶ月は試用期間」の 3 を端数にしない）。
+const AMOUNT =
+  "([\\d,，]+(?:\\.\\d+)?)\\s*(?:(万)(?:([\\d,，]+)(千)?(?=\\s*円))?|(千))?\\s*(円)?"
+const AMOUNT_GROUPS = 6
+
 function wageRangePattern(label: "月給" | "時給" | "日給"): RegExp {
   return new RegExp(
-    `${label}[\\s　]*([\\d,，]+)\\s*円?(?:\\s*${RANGE_SEP}\\s*([\\d,，]+)\\s*円?)?`
+    `${label}[\\s　]*${AMOUNT}(?:\\s*${RANGE_SEP}\\s*${AMOUNT})?`,
+    "g"
   )
+}
+
+type WageType = "monthly" | "hourly" | "daily"
+
+// これより小さい額は読み違い（単位の取りこぼし、「月給3回払い」など）とみなして採用しない。
+// 求人に「月給25円」のような金額を載せないための下限で、実在する賃金より十分に低くしてある。
+const MIN_PLAUSIBLE_WAGE: Record<WageType, number> = {
+  monthly: 10000,
+  hourly: 100,
+  daily: 1000,
 }
 
 const MONTHLY_PATTERN = wageRangePattern("月給")
@@ -197,9 +216,7 @@ const WORKING_HOURS_PATTERN = new RegExp(
  * 金額表記を抽出して埋める。
  *
  * 抽出パターン:
- * - 月給: `月給\s*\d{1,3}[,，]?\d{3}円`
- * - 時給: `時給\s*\d{2,4}円`
- * - 日給: `日給\s*\d{1,2}[,，]?\d{3}円`
+ * - 月給・時給・日給: 円（`250,000円`）、万・千（`25万円` / `1.2万円` / `20万5千円` / `9千円`）
  * - 年収: `年収\s*\d{2,4}万円`
  * - レンジ: `〜` / `～` / `~` / `から` / `-` で繋がれた 2 値
  */
@@ -241,23 +258,62 @@ export function fallbackSalary(
   return current
 }
 
+const UNIT_YEN = { 万: 10000, 千: 1000 } as const
+
+interface ParsedAmount {
+  /** 円に直した額 */
+  yen: number
+  /** 単位を掛ける前の数値（「25〜35万円」の 25 を、上限の単位で読み直すため） */
+  raw: number
+  unit: keyof typeof UNIT_YEN | null
+  /** 「万」「千」「円」のどれも付いていない */
+  bare: boolean
+}
+
+const toNumber = (digits: string) => Number.parseFloat(digits.replace(/[,，]/g, ""))
+
+/** AMOUNT 1 つ分のグループを金額にする。offset は 1 つ目のグループの位置 */
+function parseAmount(m: RegExpMatchArray, offset: number): ParsedAmount | null {
+  const [num, man, rest, restSen, sen, yenMark] = m.slice(offset, offset + AMOUNT_GROUPS)
+  if (num === undefined) return null
+  const raw = toNumber(num)
+  if (Number.isNaN(raw)) return null
+  const unit = man ? "万" : sen ? "千" : null
+  if (!unit) return { yen: Math.floor(raw), raw, unit, bare: !yenMark }
+  // 「20万5千円」「20万5,000円」の端数。1 万以上の「端数」は金額の続きではないので捨てる
+  const fraction = rest ? toNumber(rest) * (restSen ? 1000 : 1) : 0
+  const yen = Math.round(raw * UNIT_YEN[unit]) + (fraction < 10000 ? fraction : 0)
+  return { yen, raw, unit, bare: false }
+}
+
+/**
+ * 下限の額。「25〜35万円」のように下限に単位が無ければ、上限と同じ単位で読む。
+ * 読み直した額が上限を超えるとき（「200,000〜25万円」）は、書かれた数字のまま使う。
+ */
+function lowerBound(lower: ParsedAmount, upper: ParsedAmount | null): number {
+  if (!upper?.unit || !lower.bare) return lower.yen
+  const scaled = Math.round(lower.raw * UNIT_YEN[upper.unit])
+  return scaled <= upper.yen ? scaled : lower.yen
+}
+
 function matchSalary(
   text: string,
   pattern: RegExp,
-  type: "monthly" | "hourly" | "annual" | "daily"
+  type: WageType
 ): { min: number; max: number | null; type: string } | null {
-  const m = text.match(pattern)
-  if (!m) return null
-  const min = parseInt(m[1].replace(/[,，]/g, ""), 10)
-  if (Number.isNaN(min) || min <= 0) return null
-  const parsedMax = m[2] ? parseInt(m[2].replace(/[,，]/g, ""), 10) : null
-  // 下限より小さい「上限」は金額ではない（「月給200,000円から 3ヶ月は試用期間」の 3 など）。
-  // つなぎに「から」を認めたぶん後続の数字を拾いやすくなるため、ここで落とす。
-  const max =
-    parsedMax !== null && !Number.isNaN(parsedMax) && parsedMax >= min
-      ? parsedMax
-      : null
-  return { min, max, type }
+  // 最初に出てくる「月給2回払い」などで諦めず、金額として読める最初の表記を使う
+  for (const m of text.matchAll(pattern)) {
+    const lower = parseAmount(m, 1)
+    const upper = parseAmount(m, 1 + AMOUNT_GROUPS)
+    if (!lower) continue
+    const min = lowerBound(lower, upper)
+    if (min < MIN_PLAUSIBLE_WAGE[type]) continue
+    // 下限より小さい「上限」は金額ではない（「月給200,000円から 3ヶ月は試用期間」の 3 など）。
+    // つなぎに「から」を認めたぶん後続の数字を拾いやすくなるため、ここで落とす。
+    const max = upper && upper.yen >= min ? upper.yen : null
+    return { min, max, type }
+  }
+  return null
 }
 
 // ========================================
