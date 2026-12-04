@@ -1,4 +1,5 @@
 import { unstable_cache } from "next/cache"
+import { after } from "next/server"
 
 /**
  * 重い読み取りクエリの結果を Next.js の Data Cache に短時間だけ載せるヘルパー。
@@ -146,21 +147,71 @@ export async function cachedQuery<T>(
   return promise
 }
 
-async function cachedQueryInner<T>(
+/**
+ * 裏更新の結果を Data Cache へ書き戻すのを待つ猶予。書き戻しは Next.js の内部で
+ * クエリ完了の直後に行われ、こちらからは完了を観測できないため時間で区切る。
+ */
+const CACHE_WRITE_GRACE_MS = 1_500
 
+/**
+ * 裏更新 (期限切れの値を返しつつ走らせる再取得) が終わるまで関数を生かしておく。
+ *
+ * Next.js が裏更新を waitUntil に渡すのは、ページの最初の描画 (シェル) が出た時点で
+ * 登録済みのものだけ。Suspense の中など、それより後に始まった裏更新は誰にも
+ * 待たれず、レスポンスを返し終えた関数はクエリの途中で凍結される。次のリクエストで
+ * 解凍されると、凍結中に期限を過ぎていた打ち切りタイマー (MAX_QUERY_MS) が
+ * クエリの応答より先に発火して CachedQueryBusyError になり、切れた接続は P1001 に
+ * なっていた (本番で 1 日 400 件超。リクエスト開始から 0.2 秒以内に「25 秒待った」
+ * エラーが出ていた)。更新は書き戻されないので、アクセスの少ない時間帯は期限切れの
+ * 求人一覧・閲覧可否が出続けていた。
+ *
+ * リクエスト外 (vitest / スクリプト / ビルド) では after が使えないので何もしない。
+ */
+function keepAliveUntilSettled(pending: Promise<unknown>): void {
+  let hold = false
+  const settled = pending
+    .then(
+      () => undefined,
+      () => undefined
+    )
+    .then(() =>
+      hold
+        ? new Promise<void>((resolve) => setTimeout(resolve, CACHE_WRITE_GRACE_MS))
+        : undefined
+    )
+  try {
+    after(settled)
+    hold = true
+  } catch {
+    // waitUntil の無い実行環境。従来どおり待たない
+  }
+}
+
+async function cachedQueryInner<T>(
   keyParts: string[],
   revalidateSeconds: number,
   fn: () => Promise<T>
 ): Promise<T> {
   let invoked = false
+  let started: Promise<T> | undefined
+  let finished = false
   const run = () => {
     invoked = true
-    return fn()
+    const promise = fn()
+    started = promise
+    const markFinished = () => {
+      finished = true
+    }
+    promise.then(markFinished, markFinished)
+    return promise
   }
   try {
-    return await unstable_cache(run, keyParts, {
+    const value = await unstable_cache(run, keyParts, {
       revalidate: revalidateSeconds,
     })()
+    // 値が返ったのにクエリがまだ走っている = 期限切れの値を返した裏更新
+    if (started && !finished) keepAliveUntilSettled(started)
+    return value
   } catch (error) {
     // fn 自体の失敗はそのまま伝える。fn に到達する前の失敗
     // (Data Cache が無い実行環境) だけ、キャッシュ無しで実行する。

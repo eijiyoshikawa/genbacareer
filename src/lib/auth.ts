@@ -187,19 +187,21 @@ providers.push(
 
         if (!user || !user.passwordHash) return null
 
-        // 凍結 / 退会済アカウントはログイン拒否
+        const isValid = await compare(
+          credentials.password as string,
+          user.passwordHash
+        )
+        if (!isValid) return null
+
+        // 凍結 / 退会済アカウントはログイン拒否。パスワード照合の後に判定する
+        // (先に判定すると、任意のパスワードでメールアドレスの登録有無と
+        // 凍結状態を確認できてしまっていた)。
         if (user.status === "suspended") {
           throw new AuthCodeError("ACCOUNT_SUSPENDED")
         }
         if (user.status === "deleted") {
           throw new AuthCodeError("ACCOUNT_DELETED")
         }
-
-        const isValid = await compare(
-          credentials.password as string,
-          user.passwordHash
-        )
-        if (!isValid) return null
 
         return {
           id: user.id,
@@ -305,7 +307,7 @@ providers.push(
     }),
 )
 
-export const { handlers, signIn, signOut, auth } = NextAuth({
+export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
   providers,
   session: {
     strategy: "jwt",
@@ -504,11 +506,17 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           const cu = await prisma.companyUser
             .findUnique({
               where: { id: token.id },
-              select: { mustChangePassword: true },
+              select: { mustChangePassword: true, passwordHash: true },
             })
             .catch(() => undefined)
           if (cu === null) return null
-          if (cu) token.mustChangePassword = cu.mustChangePassword
+          if (cu) {
+            token.mustChangePassword = cu.mustChangePassword
+            // 本人がパスワードを変更した直後の update() で指紋を取り直し、
+            // 変更した端末のセッションだけは下の再検証で破棄されないようにする。
+            token.pwf = passwordFingerprint(cu.passwordHash)
+            token.checkedAt = Date.now()
+          }
         }
       }
 
@@ -535,6 +543,35 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             const fp = passwordFingerprint(row.passwordHash)
             // 発行時と passwordHash が変わっていれば (再設定・変更) 破棄。
             // 指紋を持たない旧トークンは初回に記録するだけで破棄しない。
+            if (!user && typeof token.pwf === "string" && token.pwf !== fp) {
+              return null
+            }
+            token.pwf = fp
+            token.checkedAt = now
+          }
+        }
+      }
+
+      // 企業ユーザーも同様に再検証する。以前は求職者だけが対象で、企業担当者が
+      // パスワードを変更しても (端末紛失・漏洩時の対処として)、古い端末のセッションは
+      // 最長 30 日間、応募者の氏名・連絡先を読み続けられた。削除された担当者も同じ。
+      if (
+        (token.role === "company_admin" || token.role === "company_member") &&
+        typeof token.id === "string"
+      ) {
+        const now = Date.now()
+        const checkedAt =
+          typeof token.checkedAt === "number" ? token.checkedAt : 0
+        if (user || now - checkedAt > SEEKER_RECHECK_MS) {
+          const row = await prisma.companyUser
+            .findUnique({
+              where: { id: token.id },
+              select: { passwordHash: true },
+            })
+            .catch(() => undefined)
+          if (row === null) return null
+          if (row) {
+            const fp = passwordFingerprint(row.passwordHash)
             if (!user && typeof token.pwf === "string" && token.pwf !== fp) {
               return null
             }

@@ -27,6 +27,12 @@ export function AvatarUploader({
     if (!file) return
 
     setError("")
+    // 4.5MB を超える送信はサーバーに届く前に拒否され、理由を表示できない。
+    // スマホのカメラ写真はここに当たりやすいので、送る前に案内する。
+    if (file.size > 4 * 1024 * 1024) {
+      setError("ファイルサイズは 4MB 以下にしてください（写真を縮小するか、別の写真をお試しください）")
+      return
+    }
     setBusy(true)
     try {
       const fd = new FormData()
@@ -37,7 +43,12 @@ export function AvatarUploader({
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
-        setError(data.error ?? "アップロードに失敗しました")
+        setError(
+          data.error ??
+            (res.status === 413
+              ? "ファイルサイズは 4MB 以下にしてください"
+              : "アップロードに失敗しました")
+        )
         return
       }
       router.refresh()
@@ -113,7 +124,7 @@ export function AvatarUploader({
             )}
           </div>
           <p className="text-xs text-gray-500">
-            JPEG / PNG / WebP・5MB まで。顔写真があると企業からのスカウトが届きやすくなります。
+            JPEG / PNG / WebP・4MB まで。顔写真があると企業からのスカウトが届きやすくなります。
           </p>
           {error && <p className="text-xs text-rose-600">{error}</p>}
         </div>

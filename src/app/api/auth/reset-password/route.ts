@@ -53,8 +53,15 @@ export async function POST(request: NextRequest) {
 
   const passwordHash = await hash(password, 12)
 
-  await prisma.user.update({
-    where: { id: user.id },
+  // トークンがまだ残っている場合だけ更新する。照合と更新を分けていたため、
+  // 同じリンクで同時に送信すると両方が通り、使い捨てのはずのトークンで
+  // 2 回パスワードを設定できた。
+  const updated = await prisma.user.updateMany({
+    where: {
+      id: user.id,
+      resetToken: hashToken(token),
+      resetTokenExpiry: { gt: new Date() },
+    },
     data: {
       passwordHash,
       // LINE 連携も解除する。メール所有の確認前に第三者がこのメールで登録し、
@@ -66,6 +73,12 @@ export async function POST(request: NextRequest) {
       resetTokenExpiry: null,
     },
   })
+  if (updated.count === 0) {
+    return Response.json(
+      { error: "リセットリンクが無効または期限切れです。再度お試しください。" },
+      { status: 400 }
+    )
+  }
 
   return Response.json({ message: "パスワードが正常にリセットされました。" })
 }

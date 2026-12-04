@@ -68,7 +68,10 @@ export async function POST(request: NextRequest) {
   try {
     const result = await sendEmail({
       to: CONTACT_TO,
-      subject: `[ゲンバキャリア お問い合わせ] ${subject}`,
+      // 返信が送信元 (システムの送信アドレス) へ向かい、問い合わせ者に届かなかった。
+      // 返信ボタンで問い合わせ者へ返せるようにする。件名の改行はヘッダーに入れない。
+      replyTo: email,
+      subject: `[ゲンバキャリア お問い合わせ] ${subject.replace(/[\r\n]+/g, " ")}`,
       html: `
         <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto;">
           <h2>お問い合わせを受信しました</h2>

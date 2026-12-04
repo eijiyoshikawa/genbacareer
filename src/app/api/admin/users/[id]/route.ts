@@ -83,7 +83,8 @@ export async function PATCH(
         resourceId: id,
         summary:
           parsed.data.status === "suspended"
-            ? `User suspended${parsed.data.reason ? `: ${parsed.data.reason}` : ""}`
+            ? // summary は VarChar(500)。理由が長いと insert が失敗し監査記録が残らなかった
+              `User suspended${parsed.data.reason ? `: ${parsed.data.reason}` : ""}`.slice(0, 500)
             : "User unsuspended",
         diff: parsed.data.reason ? { reason: parsed.data.reason } : undefined,
       },

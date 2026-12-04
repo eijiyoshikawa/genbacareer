@@ -15,6 +15,7 @@
  */
 
 import { isDbUnderPressure, noteDbError, prisma } from "@/lib/db"
+import { isValidUuid } from "@/lib/uuid"
 
 export type TrackEventName =
   | "view_job"
@@ -52,7 +53,8 @@ export async function trackEvent(input: TrackEventInput): Promise<void> {
     await prisma.analyticsEvent.create({
       data: {
         name: input.name,
-        userId: input.userId ?? null,
+        // 運営セッション (id="admin") などを uuid 列に入れると P2023 で記録自体が失敗する
+        userId: input.userId && isValidUuid(input.userId) ? input.userId : null,
         sessionId: input.sessionId ?? null,
         payload: (input.payload ?? {}) as object,
       },

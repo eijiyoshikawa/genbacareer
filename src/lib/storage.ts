@@ -33,7 +33,9 @@ export async function uploadFile(
     throw new Error("PDF または Word (.docx) ファイルのみアップロード可能です")
   }
 
-  const ext = file.name.split(".").pop() ?? "pdf"
+  // 拡張子は MIME から決める。ファイル名から取ると、拡張子の無い長い名前で
+  // パス (= 公開 URL, VarChar(500)) が上限を超え、記録に失敗していた。
+  const ext = file.type === "application/pdf" ? "pdf" : "docx"
   const path = `${userId}/${fileType}/${Date.now()}.${ext}`
 
   const { error } = await getSupabaseClient().storage

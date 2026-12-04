@@ -10,6 +10,7 @@
 
 import { buildPublicJobOrderBy } from "@/lib/job-sort"
 import { prisma } from "@/lib/db"
+import { CONSTRUCTION_CATEGORY_VALUES } from "@/lib/categories"
 import type { Metadata } from "next"
 import { FeedSwiper, type FeedJob } from "./feed-swiper"
 import { auth } from "@/lib/auth"
@@ -38,7 +39,8 @@ export default async function JobFeedPage() {
   // 写真の無い求人の背景にはマガジン記事のカバー写真を転用する
   const [jobs, imagePool] = await Promise.all([
     prisma.job.findMany({
-    where: { status: "active" },
+    // 他の公開一覧と同じく建設業の求人だけを出す
+    where: { status: "active", category: { in: [...CONSTRUCTION_CATEGORY_VALUES] } },
     // API (/api/jobs/feed) の続きの取得と同じ順序にする (id は同順位の決定用)
     orderBy: [...buildPublicJobOrderBy("recommended"), { id: "asc" }],
     take: initialLimit,

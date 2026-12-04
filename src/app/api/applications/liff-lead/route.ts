@@ -13,6 +13,7 @@ import { after, type NextRequest } from "next/server"
 import { z } from "zod"
 import { leadValidationMessage, normalizeLeadPhone } from "@/lib/lead-input"
 import { prisma } from "@/lib/db"
+import { isConstructionCategory } from "@/lib/categories"
 import { isLineConfigured, buildLineMessage } from "@/lib/line"
 import { isMessagingConfigured, pushMessage } from "@/lib/line-messaging"
 import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit"
@@ -90,8 +91,15 @@ export async function POST(request: NextRequest) {
   // verify API 自体はトークンの持ち主を返さないため、確認済み userId
   // (v2/profile 由来) が取れた場合はそれを信頼し、クライアント送信の
   // lineUserId が別人になりすましていないか照合する。
+  // チャネル ID が未設定でも検証は必ず行う (以前は未設定だと検証自体を飛ばしており、
+  // 任意の lineUserId を名乗って lead を作り、他人の LINE へ応募完了メッセージを
+  // 送らせることができた)。v2/profile で持ち主を確定できるので、client_id 照合が
+  // できない場合でも なりすましは防げる。
   let verifiedLineUserId: string | null = null
-  if (isLiffServerConfigured()) {
+  {
+    if (!isLiffServerConfigured()) {
+      console.warn("[liff-lead] LIFF チャネル ID が未設定のため client_id 照合を省略します")
+    }
     const v = await verifyLiffAccessToken(parsed.accessToken)
     if (!v.ok) {
       return Response.json(
@@ -122,6 +130,7 @@ export async function POST(request: NextRequest) {
     select: {
       id: true,
       title: true,
+      category: true,
       prefecture: true,
       city: true,
       helloworkId: true,
@@ -129,9 +138,18 @@ export async function POST(request: NextRequest) {
       // 紹介求人への応募かどうかの判定 (通知に人事システムの求人へのリンクを付ける)
       companyId: true,
       rawData: true,
+      expiresAt: true,
     },
   })
-  if (!job || job.status !== "active") {
+  // 掲載期限切れは expire-jobs cron (1 日 1 回) が閉じるまで status=active のまま残る。
+  // 求人詳細では応募ボタンを隠しているが、開いたままのフォームや LINE で共有された
+  // LIFF リンクからは締切後も応募が通っていたので、ここでも期限と建設カテゴリを確認する。
+  if (
+    !job ||
+    job.status !== "active" ||
+    (job.expiresAt && job.expiresAt <= new Date()) ||
+    !isConstructionCategory(job.category)
+  ) {
     return Response.json(
       { error: "この求人は現在応募を受け付けていません。", code: "job_not_found" },
       { status: 404 }

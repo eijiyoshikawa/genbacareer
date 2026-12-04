@@ -31,14 +31,14 @@ export default async function BlocksPage() {
 
   if (!user) redirect("/login")
 
-  // ブロック中企業の名前を取得 (UI 表示用)
+  // ブロック中企業の名前を取得 (UI 表示用)。
+  // 取得失敗を空配列にすると「ブロック 0 件」と表示され、利用者が状況を誤解する。
+  // 失敗時はエラーページに任せる。
   const blockedCompanies = user.blockedCompanyIds.length
-    ? await prisma.company
-        .findMany({
-          where: { id: { in: user.blockedCompanyIds } },
-          select: { id: true, name: true, logoUrl: true, prefecture: true },
-        })
-        .catch(() => [])
+    ? await prisma.company.findMany({
+        where: { id: { in: user.blockedCompanyIds } },
+        select: { id: true, name: true, logoUrl: true, prefecture: true },
+      })
     : []
 
   return (
