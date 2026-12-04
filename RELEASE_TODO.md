@@ -348,3 +348,29 @@ PR #206 で実装。マイナビ転職参考のスカウトメール + 求職者
 - [ ] **特定商取引法表記 (`/legal`) を月額プラン対応に** (弁護士確認必要)
 - [ ] **`/privacy` (プライバシーポリシー) の委託先記述見直し** (弁護士確認必要)
 
+
+---
+
+## 🆕 2 段階認証コードの使い回し防止 (2026-12-04 追加)
+
+企業ログインの 6 桁コードを「1 つの時間枠につき 1 回だけ」通すようにした。
+`company_users.totp_last_used_step` (INTEGER, NULL 可) を追加している。
+
+### マージ前の手動作業 (本番 DB)
+
+列を先に足してからマージする。NULL 可・既定値なしの列なので追加は一瞬で、
+いま動いているコード (列を知らない) には影響しない。どちらか一方でよい。
+
+- Supabase の SQL Editor で実行:
+  `ALTER TABLE company_users ADD COLUMN IF NOT EXISTS totp_last_used_step INTEGER;`
+- または、このブランチを取得した手元から `pnpm prisma db push`
+
+先に足し忘れても、`src/lib/ensure-schema.ts` の CRITICAL 列に入れてあるので
+デプロイ後の最初のアクセスで自動的に追加される (`ENSURE_SCHEMA=false` でも実行)。
+ただし追加が済むまでの間は企業担当者の画面がエラーになり得るため、先に足すのを推奨。
+
+### 確認
+
+- `SELECT column_name FROM information_schema.columns WHERE table_name = 'company_users' AND column_name = 'totp_last_used_step';` が 1 行返る
+- 2 段階認証を有効にした企業アカウントでログインできる
+- ログアウトして同じ 6 桁コードをもう一度入れると「すでに使用済み」の案内になる

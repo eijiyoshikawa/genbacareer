@@ -50,7 +50,7 @@ export default function CompanyLoginPage() {
         }
         if (code === "TOTP_INVALID") {
           setTotpRequired(true);
-          setError("認証コードが正しくありません。もう一度お試しください。");
+          setError("認証コードが正しくないか、すでに使用済みです。認証アプリに新しいコードが表示されてから入力してください。");
           return;
         }
         if (code === "RATE_LIMITED") {

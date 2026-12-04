@@ -83,6 +83,9 @@ const CRITICAL_COLUMNS: ReadonlyArray<readonly [string, string, string]> = [
  ["company_users", "totp_enabled", "BOOLEAN NOT NULL DEFAULT false"],
  ["company_users", "totp_enabled_at", "TIMESTAMPTZ"],
  ["company_users", "totp_recovery_codes", "TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[]"],
+ // 6 桁コードの使い回し防止 (直近で受理した時間枠)。NULL 可・既定値なしなので
+ // 追加は一瞬で終わり、列を知らない旧デプロイにも影響しない。
+ ["company_users", "totp_last_used_step", "INTEGER"],
  ["company_users", "must_change_password", "BOOLEAN NOT NULL DEFAULT false"],
  ["company_users", "issued_login_password", "VARCHAR(100)"],
  // applications: 「offered」遷移時点の給与スナップショット (成果報酬の圧縮防止)。

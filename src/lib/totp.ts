@@ -35,8 +35,23 @@ export function buildOtpAuthUrl(email: string, secret: string): string {
   })
 }
 
-export function verifyTotp(token: string, secret: string): boolean {
-  if (!/^\d{6}$/.test(token)) return false
+/**
+ * 6 桁コードを検証し、一致した時間枠の番号 (RFC 6238 の time step) を返す。
+ * 不一致・形式不正・使用済みの枠なら null。
+ *
+ * 真偽値だけを返す版は置いていない。6 桁コードは有効な間 (前後 1 枠の猶予込みで
+ * 最大 90 秒ほど) 何度でも検証を通るため、呼び出し側が「直近で受理した枠」を
+ * 保存して次回ここへ渡さないと、盗み見たコードをそのまま使い回せてしまう。
+ *
+ * @param afterTimeStep 直近で受理した時間枠。これ以下の枠のコードは、
+ *   6 桁が正しくても拒否する。未使用 (初回) なら null / 省略。
+ */
+export function verifyTotpStep(
+  token: string,
+  secret: string,
+  afterTimeStep?: number | null
+): number | null {
+  if (!/^\d{6}$/.test(token)) return null
   try {
     const result = verifySync({
       token,
@@ -44,10 +59,14 @@ export function verifyTotp(token: string, secret: string): boolean {
       digits: COMMON.digits,
       period: COMMON.period,
       epochTolerance: COMMON.epochTolerance,
+      ...(afterTimeStep != null ? { afterTimeStep } : {}),
     })
-    return result.valid === true
+    if (!result.valid) return null
+    // otplib の戻り値の型は TOTP / HOTP 共通で、timeStep は TOTP のときだけ入る。
+    const timeStep = (result as { timeStep?: unknown }).timeStep
+    return typeof timeStep === "number" ? timeStep : null
   } catch {
-    return false
+    return null
   }
 }
 
