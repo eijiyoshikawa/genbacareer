@@ -150,6 +150,91 @@ describe("fallbackSalary", () => {
   ])("extracts range with other separators: %s", (text, expected) => {
     expect(fallbackSalary(text, empty)).toEqual(expected)
   })
+
+  // 回帰テスト: 月給・時給・日給は「万」「千」を読めず、「月給25万円」を 25 円、
+  // 「日給1.2万円」を 1 円として保存していた（年収だけが万円に対応していた）。
+  describe("万・千の表記 (回帰)", () => {
+    it.each([
+      ["月給25万円", { min: 250000, max: null, type: "monthly" }],
+      ["月給 25 万円以上", { min: 250000, max: null, type: "monthly" }],
+      ["月給25万（経験により優遇）", { min: 250000, max: null, type: "monthly" }],
+      ["月給25.5万円", { min: 255000, max: null, type: "monthly" }],
+      ["月給 25万円〜35万円", { min: 250000, max: 350000, type: "monthly" }],
+      ["月給25万～35万", { min: 250000, max: 350000, type: "monthly" }],
+      ["月給25万円から35万円", { min: 250000, max: 350000, type: "monthly" }],
+      ["月給18万5,000円〜22万円", { min: 185000, max: 220000, type: "monthly" }],
+      ["月給20万5千円", { min: 205000, max: null, type: "monthly" }],
+      ["月給200,000円〜25万円", { min: 200000, max: 250000, type: "monthly" }],
+      ["日給1.2万円", { min: 12000, max: null, type: "daily" }],
+      ["日給1万2千円〜1万5千円", { min: 12000, max: 15000, type: "daily" }],
+      ["日給1万2,000円", { min: 12000, max: null, type: "daily" }],
+      ["日給9千円", { min: 9000, max: null, type: "daily" }],
+    ])("%s", (text, expected) => {
+      expect(fallbackSalary(text, empty)).toEqual(expected)
+    })
+
+    // 「25〜35万円」は下限に単位が無い。上限と同じ単位で読む
+    it.each([
+      ["月給25〜35万円", { min: 250000, max: 350000, type: "monthly" }],
+      ["月給18.5～22万円", { min: 185000, max: 220000, type: "monthly" }],
+      ["日給1〜1.5万円", { min: 10000, max: 15000, type: "daily" }],
+      ["日給8〜9千円", { min: 8000, max: 9000, type: "daily" }],
+    ])("下限に単位が無いレンジ: %s", (text, expected) => {
+      expect(fallbackSalary(text, empty)).toEqual(expected)
+    })
+
+    it("万の後ろの、金額でない数字は端数にしない", () => {
+      expect(fallbackSalary("月給25万 3ヶ月は試用期間", empty)).toEqual({
+        min: 250000,
+        max: null,
+        type: "monthly",
+      })
+      expect(fallbackSalary("月給25万3ヶ月後に昇給", empty)).toEqual({
+        min: 250000,
+        max: null,
+        type: "monthly",
+      })
+    })
+
+    it("円で書かれた金額の読み方は変えない", () => {
+      expect(fallbackSalary("月給250,000円", empty)).toEqual({ min: 250000, max: null, type: "monthly" })
+      expect(fallbackSalary("時給1200〜1500円", empty)).toEqual({ min: 1200, max: 1500, type: "hourly" })
+      expect(fallbackSalary("日給12,000円から", empty)).toEqual({ min: 12000, max: null, type: "daily" })
+    })
+  })
+
+  // 単位を取りこぼした数字（「月給25」など）を、そのまま 25 円として載せない。
+  describe("あり得ない金額は採用しない", () => {
+    it.each([
+      ["月給25", empty],
+      ["月給3回の支給実績あり", empty],
+      ["日給8", empty],
+      ["時給50", empty],
+    ])("%s", (text, expected) => {
+      expect(fallbackSalary(text, empty)).toEqual(expected)
+    })
+
+    it("先に出てくる読めない表記で諦めず、後ろの金額を使う", () => {
+      expect(fallbackSalary("月給2回払い。月給25万円〜30万円", empty)).toEqual({
+        min: 250000,
+        max: 300000,
+        type: "monthly",
+      })
+    })
+
+    it("月給が読めないときは、続く時給・日給・年収の表記を使う", () => {
+      expect(fallbackSalary("月給制（月給2回払い）／時給1,200円", empty)).toEqual({
+        min: 1200,
+        max: null,
+        type: "hourly",
+      })
+      expect(fallbackSalary("月給 25 / 年収350万円", empty)).toEqual({
+        min: 3500000,
+        max: null,
+        type: "annual",
+      })
+    })
+  })
 })
 
 describe("extractWorkConditions", () => {
