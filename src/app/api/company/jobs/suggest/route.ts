@@ -16,6 +16,8 @@ import {
   generateDescriptionDraft,
   isAiSuggestConfigured,
 } from "@/lib/ai-job-suggest"
+import { rateLimitResponse } from "@/lib/rate-limit"
+import { checkAiSuggestLimit } from "@/lib/usage-limits"
 
 export const dynamic = "force-dynamic"
 export const runtime = "nodejs"
@@ -28,8 +30,11 @@ const baseSchema = z.object({
   employmentType: z.string().max(20).nullable().optional(),
   salaryMin: z.number().int().min(0).nullable().optional(),
   salaryMax: z.number().int().min(0).nullable().optional(),
-  benefits: z.array(z.string()).optional(),
-  tags: z.array(z.string()).optional(),
+  // AI に渡す文章の長さ (= 1 回あたりの料金) に上限を付ける。
+  // 画面では自由入力をカンマで区切って送る。「、」で区切った長い 1 項目も
+  // 通るよう、1 項目の上限は広めにしている。
+  benefits: z.array(z.string().max(500)).max(50).optional(),
+  tags: z.array(z.string().max(500)).max(50).optional(),
 })
 
 const titleSchema = baseSchema.extend({ type: z.literal("title") })
@@ -70,6 +75,15 @@ export async function POST(request: NextRequest) {
   }
 
   const data = parsed.data
+
+  // AI API は 1 回ごとに料金がかかる。入力の確認が済んだものだけを数える。
+  const rl = checkAiSuggestLimit(ctx.companyId)
+  if (!rl.allowed) {
+    return rateLimitResponse(
+      rl,
+      "AI 提案の利用回数が上限に達しました。しばらく時間を置いてから再度お試しください。"
+    )
+  }
 
   if (data.type === "title") {
     const titles = await generateTitleSuggestions(data)

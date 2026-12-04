@@ -2,6 +2,8 @@ import { type NextRequest } from "next/server"
 import { prisma } from "@/lib/db"
 import { requireCompanyAuth, isCompanyAuthError } from "@/lib/company-auth"
 import { isScoutEnabled } from "@/lib/feature-flags"
+import { rateLimitResponse } from "@/lib/rate-limit"
+import { checkCandidateBrowseLimit } from "@/lib/usage-limits"
 
 export async function GET(request: NextRequest) {
   // 求職者プロフィールの一覧は、運営が承認した企業にのみ返す。
@@ -19,6 +21,10 @@ export async function GET(request: NextRequest) {
       { status: 403 }
     )
   }
+
+  // 公開プロフィールの機械的な一括取得への歯止め
+  const rl = checkCandidateBrowseLimit(ctx.companyId)
+  if (!rl.allowed) return rateLimitResponse(rl)
 
   const { searchParams } = request.nextUrl
   const prefecture = searchParams.get("prefecture")

@@ -3,6 +3,8 @@ import { z } from "zod"
 import bcrypt from "bcryptjs"
 import { auth, unstable_update } from "@/lib/auth"
 import { prisma } from "@/lib/db"
+import { rateLimitResponse } from "@/lib/rate-limit"
+import { checkCompanyPasswordChangeLimit } from "@/lib/usage-limits"
 
 const schema = z.object({
   currentPassword: z.string().min(1).max(128),
@@ -22,6 +24,11 @@ export async function POST(request: NextRequest) {
   if (!userId) {
     return Response.json({ error: "セッション不正" }, { status: 401 })
   }
+
+  // ログイン済みの画面を他人に使われたとき、現在のパスワードを当てずっぽうで
+  // 何度でも試せないようにする。
+  const rl = checkCompanyPasswordChangeLimit(userId)
+  if (!rl.allowed) return rateLimitResponse(rl)
 
   let body: unknown
   try {
