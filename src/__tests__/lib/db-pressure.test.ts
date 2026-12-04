@@ -9,6 +9,7 @@ import {
   isPoolExhaustionError,
   markDbPressure,
   noteDbError,
+  withDbRetry,
 } from "@/lib/db"
 
 describe("isPoolExhaustionError", () => {
@@ -51,5 +52,35 @@ describe("db pressure window", () => {
     expect(noteDbError(new Error("permission denied"))).toBe(false)
     expect(noteDbError({ code: "P2024" })).toBe(true)
     expect(isDbUnderPressure()).toBe(true)
+  })
+})
+
+describe("withDbRetry", () => {
+  it("records pool exhaustion before rethrowing (no retry)", async () => {
+    markDbPressure(0) // 窓を過去にして、未記録の状態から始める
+    expect(isDbUnderPressure()).toBe(false)
+    const err = new Error("FATAL: (ECHECKOUTRETRIES) failed to check out a connection after multiple retries")
+    let calls = 0
+    await expect(
+      withDbRetry(() => {
+        calls++
+        return Promise.reject(err)
+      })
+    ).rejects.toBe(err)
+    expect(calls).toBe(1)
+    expect(isDbUnderPressure()).toBe(true)
+  })
+
+  it("retries a transient P1001 once and returns the value", async () => {
+    let calls = 0
+    const value = await withDbRetry(
+      () => {
+        calls++
+        return calls === 1 ? Promise.reject({ code: "P1001" }) : Promise.resolve("ok")
+      },
+      { delayMs: 1 }
+    )
+    expect(value).toBe("ok")
+    expect(calls).toBe(2)
   })
 })

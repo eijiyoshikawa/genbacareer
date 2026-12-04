@@ -82,7 +82,13 @@ export async function withDbRetry<T>(
     try {
       return await fn()
     } catch (error) {
-      if (attempt >= retries || !isTransientDbError(error)) throw error
+      if (attempt >= retries || !isTransientDbError(error)) {
+        // 求人詳細・記事など最も多く通る経路で接続枯渇を観測したら、閲覧ログ等の
+        // 無くても画面が成り立つ DB アクセスを止める (以前はここで記録しておらず、
+        // 2026-12-04 06:19-06:25 UTC の枯渇中も裏の書き込みが接続を取り合っていた)
+        noteDbError(error)
+        throw error
+      }
       await new Promise((resolve) => setTimeout(resolve, delayMs * (attempt + 1)))
     }
   }
