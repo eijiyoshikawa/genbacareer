@@ -8,11 +8,11 @@ import {
   LICENSE_LPS,
   EMPLOYMENT_LPS,
 } from "@/lib/longtail-lp"
-import { PREFECTURE_SLUGS } from "@/lib/prefectures"
+import { PREFECTURE_SLUGS, PREFECTURE_LABEL_TO_SLUG } from "@/lib/prefectures"
 import { cachedQuery } from "@/lib/cached-query"
 
 // Vercel ビルド時の prerender をスキップしてリクエスト時生成に切り替える。
-// 多数の Prisma クエリ (Job 5000 + Company 2000 + SeoPage 5000 + Article 2000) を
+// 多数の Prisma クエリ (Job 5000 + Company 2000 + LP 集計 + Article 2000) を
 // 抱えており、ビルドフェーズで 60s タイムアウトしてデプロイ失敗するため。
 // dynamic = "force-dynamic" 指定で revalidate は無視されるため、DB 取得部分は
 // loadSitemapData() の中で 1 時間キャッシュしている。
@@ -22,7 +22,6 @@ export const revalidate = 3600
 // Google の sitemap 上限は 50,000 URL / 50 MB。
 // 求人系の URL は更新頻度の高い直近分のみ載せ、それ以外は静的 LP に任せる。
 const MAX_JOBS = 5000
-const MAX_SEO_COMBOS = 5000
 const MAX_COMPANIES = 2000
 
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL ?? "https://www.genbacareer.jp"
@@ -125,13 +124,32 @@ async function querySitemapData(failures: Failures): Promise<SitemapData> {
     })
   )
 
-  const seoPages = await safeFindMany("seoPages", failures, () =>
-    prisma.seoPage.findMany({
-      select: { prefecture: true, category: true, updatedAt: true },
-      orderBy: { updatedAt: "desc" },
-      take: MAX_SEO_COMBOS,
-    })
-  )
+  // 都道府県 × 職種の LP。以前は seo_pages テーブルを読んでいたが、このテーブルへ
+  // 書き込む処理がどこにも無く常に 0 件で、LP が 1 本もサイトマップに載っていなかった。
+  // 掲載中の求人が実際にある組み合わせだけを求人テーブルから求める。
+  const seoPages = (
+    await safeFindMany("seoPages", failures, () =>
+      prisma.job.groupBy({
+        by: ["prefecture", "category"],
+        where: {
+          status: "active",
+          dedupedTo: null,
+          category: { in: [...CONSTRUCTION_CATEGORY_VALUES] },
+        },
+        _max: { updatedAt: true },
+      })
+    )
+  ).flatMap((row) => {
+    if (!Object.hasOwn(PREFECTURE_LABEL_TO_SLUG, row.prefecture)) return []
+    const prefecture = PREFECTURE_LABEL_TO_SLUG[row.prefecture]
+    return [
+      {
+        prefecture,
+        category: row.category,
+        updatedAt: row._max.updatedAt ?? new Date(),
+      },
+    ]
+  })
 
   const companies = await safeFindMany("companies", failures, () =>
     prisma.company.findMany({

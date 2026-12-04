@@ -275,39 +275,32 @@ export function generateJobPostingSchema(job: JobInput): Record<string, unknown>
   }
 
   // Base salary
-  // salaryMin が無い場合も Google 推奨: estimatedSalary を提供。
-  // 求人カテゴリの相場 (建設業全体の概算) を埋めて欠落を解消する。
-  //
   // schema.org QuantitativeValue の仕様:
   //   - 範囲なら minValue + maxValue を「両方」セットする（片方だけは NG）
   //   - 単一値なら value を使う（minValue 単独は不可）
   // Search Console から「maxValue がありません」警告が出ていたのは、
   // salaryMax=null のときに minValue だけ出力していたため。
-  if (job.salaryMin != null) {
+  //
+  // 0 以下は「未入力」と同じに扱う (企業フォームの 0 がそのまま出て
+  // minValue 250000 / maxValue 0 のような Google が拒否する値になっていた)。
+  // 給与が無い求人に相場 (25〜45 万円/月) を埋めるのはやめた。時給の上限だけ
+  // 入った求人まで月給 25〜45 万円として掲載され、実際の条件と異なる構造化
+  // データになっていた (Google の求人ポリシーでは不正確な給与は違反になる)。
+  const salaryMin = job.salaryMin != null && job.salaryMin > 0 ? job.salaryMin : null
+  const salaryMax = job.salaryMax != null && job.salaryMax > 0 ? job.salaryMax : null
+  if (salaryMin != null || salaryMax != null) {
     const unitText =
       SALARY_UNIT_MAP[(job.salaryType ?? "monthly").toLowerCase()] ?? "MONTH"
-    const hasRange = job.salaryMax != null && job.salaryMax !== job.salaryMin
+    const hasRange = salaryMin != null && salaryMax != null && salaryMax > salaryMin
     schema.baseSalary = {
       "@type": "MonetaryAmount",
       currency: "JPY",
       value: {
         "@type": "QuantitativeValue",
         ...(hasRange
-          ? { minValue: job.salaryMin, maxValue: job.salaryMax }
-          : { value: job.salaryMin }),
+          ? { minValue: salaryMin, maxValue: salaryMax }
+          : { value: salaryMin ?? salaryMax }),
         unitText,
-      },
-    }
-  } else {
-    // フォールバック: 建設業界の相場として 250,000〜450,000 円/月
-    schema.estimatedSalary = {
-      "@type": "MonetaryAmount",
-      currency: "JPY",
-      value: {
-        "@type": "QuantitativeValue",
-        minValue: 250000,
-        maxValue: 450000,
-        unitText: "MONTH",
       },
     }
   }

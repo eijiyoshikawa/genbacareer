@@ -86,6 +86,8 @@ export interface HwJobListResponse {
 
 export interface HwJobDetailResponse {
   job: HwJob
+  /** 同じ求人の正規ページ (/jobs/[id]) の ID */
+  jobId: string
 }
 
 export interface HwEmployerSummary {

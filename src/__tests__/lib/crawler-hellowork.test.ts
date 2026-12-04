@@ -1,8 +1,23 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import {
   fetchKyujinByDataId,
+  parseEmploymentType,
   splitPrefectureCity,
 } from "@/lib/crawler/hellowork"
+
+describe("parseEmploymentType", () => {
+  it("「正社員以外」を正社員にしない", () => {
+    expect(parseEmploymentType("正社員以外")).toBe("contract")
+    expect(parseEmploymentType("正社員以外（パート）")).toBe("part_time")
+    expect(parseEmploymentType("非正規")).toBe("contract")
+  })
+  it("通常の雇用形態は従来どおり", () => {
+    expect(parseEmploymentType("正社員")).toBe("full_time")
+    expect(parseEmploymentType("パート労働者")).toBe("part_time")
+    expect(parseEmploymentType("有期雇用派遣労働者")).toBe("contract")
+    expect(parseEmploymentType("")).toBeNull()
+  })
+})
 
 describe("splitPrefectureCity", () => {
   it("extracts prefecture from standard prefix", () => {

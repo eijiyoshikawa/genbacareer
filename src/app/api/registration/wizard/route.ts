@@ -27,8 +27,13 @@ const wizardSchema = z.object({
     .string()
     .trim()
     .toLowerCase()
-    .email("メールアドレスの形式が正しくありません"),
-  password: z.string().min(8, "パスワードは 8 文字以上で入力してください"),
+    .email("メールアドレスの形式が正しくありません")
+    // users.email は VARCHAR(255)。超えると作成時に 500 になっていた
+    .max(255, "メールアドレスが長すぎます"),
+  password: z
+    .string()
+    .min(8, "パスワードは 8 文字以上で入力してください")
+    .max(200, "パスワードが長すぎます"),
   answers: z.object({
     prefecture: z.string().max(10).optional(),
     city: z.string().max(50).optional(),

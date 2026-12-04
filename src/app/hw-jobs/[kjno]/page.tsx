@@ -15,7 +15,6 @@ import { getHwJob } from "@/lib/jobs-api"
 import { safeFetch } from "@/lib/jobs-api/safe-fetch"
 import { formatJpDate, formatSalaryRange } from "@/lib/jobs-api/format"
 import { HwApiUnavailable } from "@/components/hw-jobs/hw-api-unavailable"
-import { HwJobStructuredData } from "@/components/hw-jobs/hw-job-structured-data"
 
 export const revalidate = 600
 
@@ -35,6 +34,10 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   return {
     title: `${baseTitle}${company ? ` - ${company}` : ""}`,
     description: job.description?.slice(0, 160) ?? undefined,
+    // 同じ求人が /jobs/[id] にもあり、そちらが正規ページ (サイトマップ掲載・
+    // 会社名入りの JobPosting 付き)。以前は canonical が無く、同じ求人が 2 つの URL で
+    // 別々にインデックスされていた。
+    alternates: { canonical: `/jobs/${result.data.jobId}` },
   }
 }
 
@@ -60,8 +63,6 @@ export default async function HwJobDetailPage({ params }: PageProps) {
 
   return (
     <article className="mx-auto max-w-3xl px-4 py-8 sm:px-6 lg:px-8">
-      <HwJobStructuredData job={job} />
-
       <BackLink />
 
       <header className="mt-4">

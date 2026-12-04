@@ -27,6 +27,7 @@ export default async function LiffApplyPage({ params }: Props) {
         prefecture: true,
         city: true,
         status: true,
+        expiresAt: true,
         salaryMin: true,
         salaryMax: true,
         salaryType: true,
@@ -36,6 +37,8 @@ export default async function LiffApplyPage({ params }: Props) {
     .catch(() => null)
 
   if (!job || job.status !== "active") notFound()
+  // 掲載期限切れ (cron が閉じる前) の求人には応募させない
+  if (job.expiresAt && job.expiresAt <= new Date()) notFound()
   if (!CONSTRUCTION_CATEGORY_VALUES.includes(job.category as never)) notFound()
 
   return (

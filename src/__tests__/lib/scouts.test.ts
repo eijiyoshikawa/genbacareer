@@ -21,6 +21,11 @@ describe("buildScoutExpiry", () => {
 })
 
 describe("buildScoutSubject", () => {
+  it("長い企業名でも件名を 120 文字 (VARCHAR(120)) に収める", () => {
+    const subject = buildScoutSubject("建".repeat(200))
+    expect(Array.from(subject).length).toBeLessThanOrEqual(120)
+    expect(subject).toContain("からスカウトが届きました")
+  })
   it("uses fixed Mynavi-style format", () => {
     const subject = buildScoutSubject("株式会社サンプル")
     expect(subject).toBe(
@@ -126,6 +131,16 @@ describe("scoutInputSchema", () => {
       jobId: validUUID,
       userId: validUUID,
       body: "a".repeat(SCOUT_BODY_MAX + 1),
+    })
+    expect(result.success).toBe(false)
+  })
+
+  it("counts emoji as one character (matches DB char_length)", () => {
+    // 10 個の絵文字は UTF-16 長 20 だが DB では 10 文字
+    const result = scoutInputSchema.safeParse({
+      jobId: validUUID,
+      userId: validUUID,
+      body: "🙏".repeat(SCOUT_BODY_MIN / 2),
     })
     expect(result.success).toBe(false)
   })

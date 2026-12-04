@@ -12,6 +12,7 @@ import { after, type NextRequest } from "next/server"
 import { z } from "zod"
 import { leadValidationMessage, normalizeLeadPhone } from "@/lib/lead-input"
 import { prisma } from "@/lib/db"
+import { isConstructionCategory } from "@/lib/categories"
 import { buildLineApplyUrl, isLineConfigured } from "@/lib/line"
 import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit"
 import { notifyNewLead } from "@/lib/lead-notifications"
@@ -99,9 +100,18 @@ export async function POST(request: NextRequest) {
       // 紹介求人への応募かどうかの判定 (通知に人事システムの求人へのリンクを付ける)
       companyId: true,
       rawData: true,
+      expiresAt: true,
     },
   })
-  if (!job || job.status !== "active") {
+  // 掲載期限切れは expire-jobs cron (1 日 1 回) が閉じるまで status=active のまま残る。
+  // 求人詳細では応募ボタンを隠しているが、開いたままのフォームや LINE で共有された
+  // LIFF リンクからは締切後も応募が通っていたので、ここでも期限と建設カテゴリを確認する。
+  if (
+    !job ||
+    job.status !== "active" ||
+    (job.expiresAt && job.expiresAt <= new Date()) ||
+    !isConstructionCategory(job.category)
+  ) {
     return Response.json(
       { error: "この求人は現在応募を受け付けていません。", code: "job_not_found" },
       { status: 404 }

@@ -86,6 +86,11 @@ export async function GET(request: Request) {
       const plan = await planNextRotation(prisma, pagesPerRun)
       dataId = plan.dataId
       startPage = plan.startPage
+      // 取り込みに入る前に lastRunAt を進めておく。進捗は最後にまとめて記録するため、
+      // 実行時間の上限で関数が打ち切られると lastRunAt が古いまま残り、毎時同じ
+      // dataId・同じページを選び直して打ち切られ続け、全国の巡回が止まっていた。
+      // (lastPage は完了時にしか進めないので、次に巡ってきたとき同じページから再開する)
+      await recordRunWithoutProgress(prisma, dataId)
     }
 
     failedDataId = dataId

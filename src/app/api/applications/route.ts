@@ -10,6 +10,7 @@
 import { type NextRequest } from "next/server"
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
+import { isValidUuid } from "@/lib/uuid"
 
 export const dynamic = "force-dynamic"
 
@@ -31,7 +32,10 @@ export function POST() {
  */
 export async function GET(request: NextRequest) {
   const session = await auth()
-  if (!session?.user?.id) {
+  // 求職者以外 (運営 id="admin" / 企業担当者) の id で users の uuid 列を引くと
+  // 500 や別人扱いになるので、求職者セッションに限る
+  const role = (session?.user as { role?: string } | undefined)?.role
+  if (!session?.user?.id || role !== "seeker" || !isValidUuid(session.user.id)) {
     return Response.json({ error: "ログインが必要です" }, { status: 401 })
   }
 

@@ -11,7 +11,13 @@ const VERIFY_URL = "https://api.line.me/oauth2/v2.1/verify"
 const PROFILE_URL = "https://api.line.me/v2/profile"
 
 function getLiffChannelId(): string {
-  return process.env.LIFF_CHANNEL_ID ?? process.env.NEXT_PUBLIC_LIFF_CHANNEL_ID ?? ""
+  const explicit = process.env.LIFF_CHANNEL_ID || process.env.NEXT_PUBLIC_LIFF_CHANNEL_ID
+  if (explicit) return explicit
+  // LIFF ID は "{チャネルID}-{ランダム}" の形式。チャネル ID を別途設定していなくても
+  // LIFF ID から取り出せるので、client_id 照合を黙って省略しないようにする。
+  const liffId = process.env.NEXT_PUBLIC_LIFF_ID ?? ""
+  const m = /^(\d+)-/.exec(liffId)
+  return m ? m[1] : ""
 }
 
 export function isLiffServerConfigured(): boolean {

@@ -189,7 +189,7 @@ export async function updateCalendarEvent(
   companyId: string,
   eventId: string,
   input: CalendarEventInput
-): Promise<void> {
+): Promise<boolean> {
   const { accessToken, calendarId } = await getValidAccessToken(companyId)
   const url = `${CAL_API_BASE}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}?sendUpdates=all`
   const res = await fetch(url, {
@@ -200,10 +200,14 @@ export async function updateCalendarEvent(
     },
     body: JSON.stringify(buildEventBody(input)),
   })
+  // 予定がもう無い (Google 側で削除された / 別アカウントで再連携した)。
+  // 呼び出し側で作り直せるよう、例外にせず false を返す。
+  if (res.status === 404 || res.status === 410) return false
   if (!res.ok) {
     const text = await res.text().catch(() => "")
     throw new Error(`Calendar updateEvent failed: ${res.status} ${text}`)
   }
+  return true
 }
 
 export async function deleteCalendarEvent(

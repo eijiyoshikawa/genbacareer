@@ -63,8 +63,12 @@ export async function POST(
   const ua = request.headers.get("user-agent") ?? null
   const fwd = request.headers.get("x-forwarded-for")
   const ipAddress = fwd ? fwd.split(",")[0].trim() : null
-  const referer = body.referrer ?? request.headers.get("referer") ?? null
-  const utm = body.pageUrl
+  // 認証不要の API。文字列以外 ({"pageUrl": 1} など) が来ると extractUtmFromUrl / slice で 500 になっていた
+  const referer =
+    (typeof body.referrer === "string" ? body.referrer : null) ??
+    request.headers.get("referer") ??
+    null
+  const utm = typeof body.pageUrl === "string" && body.pageUrl
     ? extractUtmFromUrl(body.pageUrl)
     : { source: null, medium: null, campaign: null }
 

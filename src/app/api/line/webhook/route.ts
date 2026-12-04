@@ -134,11 +134,17 @@ async function tryAutoBind(
   displayName: string | null,
   text: string
 ): Promise<{ leadName: string; jobTitle: string | null } | null> {
+  // 全角数字・全角英字・「ー」「－」区切りは応募フォーム (normalizeLeadPhone) と同じく
+  // 半角に寄せてから抽出する。以前は ０９０－１２３４－５６７８ や 090ー1234ー5678
+  // を送っても一致せず、紐付けされなかった。
+  const normalized = text
+    .normalize("NFKC")
+    .replace(/[\u2010-\u2015\u2212\u30FC\uFF70]/g, "-")
   // 電話番号正規化: 数字とハイフン以外を除去
-  const phoneCandidates = (text.match(PHONE_REGEX) ?? []).map((p) =>
+  const phoneCandidates = (normalized.match(PHONE_REGEX) ?? []).map((p) =>
     p.replace(/[\s+]/g, "")
   )
-  const emailCandidates = text.match(EMAIL_REGEX) ?? []
+  const emailCandidates = normalized.match(EMAIL_REGEX) ?? []
   if (phoneCandidates.length === 0 && emailCandidates.length === 0) return null
 
   const since = new Date(Date.now() - AUTO_BIND_WINDOW_DAYS * 24 * 60 * 60 * 1000)
@@ -165,7 +171,10 @@ async function tryAutoBind(
               ])
             : []),
           ...(emailCandidates.length > 0
-            ? [{ email: { in: emailCandidates } }]
+            ? // 保存時の大文字小文字 (スマホの自動大文字化など) の揺れを吸収する
+              emailCandidates.map((e) => ({
+                email: { equals: e, mode: "insensitive" as const },
+              }))
             : []),
         ],
       },
@@ -390,12 +399,17 @@ async function handleEvent(ev: LineEvent): Promise<void> {
       if (userId) {
         // フォロワー専用レコードは削除。応募 lead は lineUserId を外して温存
         // （営業パイプライン上の情報を消さないため）。再追加時の混乱も回避。
+        // 配信停止 (optedOut) の行は lineUserId を残す。外すと配信停止の記録が
+        // どの LINE アカウントにも紐付かなくなり、ブロック解除 (再 follow) 時に
+        // 新しいフォロワー行が作られて、停止を求めた人へ再び配信されていた。
         await prisma.lineLead
-          .deleteMany({ where: { lineUserId: userId, status: "follower" } })
+          .deleteMany({
+            where: { lineUserId: userId, status: "follower", optedOut: false },
+          })
           .catch(() => {})
         await prisma.lineLead
           .updateMany({
-            where: { lineUserId: userId },
+            where: { lineUserId: userId, optedOut: false },
             data: { lineUserId: null },
           })
           .catch(() => {})
@@ -418,7 +432,46 @@ async function handleEvent(ev: LineEvent): Promise<void> {
               optedOutSource: "webhook",
             },
           })
-          .catch(() => ({ count: 0 }))
+          .catch(() => null)
+        if (!updated) {
+          // 記録できていないのに「受け付けました」と返すと、配信が止まらないまま
+          // 利用者は停止済みだと思い込む。もう一度送ってもらう
+          await replyMessage(ev.replyToken, [
+            {
+              type: "text",
+              text: "ただいま配信停止を受け付けられませんでした。お手数ですが、少し時間をおいてもう一度「停止」とお送りください。",
+            },
+          ])
+          return
+        }
+        if (updated.count === 0) {
+          // 友だち追加時の記録が無い利用者 (記録の導入前に追加した / 作成に失敗した)。
+          // 何も残さないと、あとで LINE ログインや応募で行が作られたときに
+          // 配信対象に戻ってしまう。停止済みの行を作って意思を残す
+          const existing = await prisma.lineLead
+            .findFirst({ where: { lineUserId: userId }, select: { id: true } })
+            .catch(() => null)
+          if (!existing) {
+            await prisma.lineLead
+              .create({
+                data: {
+                  name: "LINE 友だち",
+                  phone: "",
+                  email: "",
+                  lineUserId: userId,
+                  status: "follower",
+                  optedOut: true,
+                  optedOutAt: new Date(),
+                  optedOutSource: "webhook",
+                },
+              })
+              .catch((e) =>
+                console.warn(
+                  `[line.webhook] opt-out row create failed: ${e instanceof Error ? e.message : e}`
+                )
+              )
+          }
+        }
         const ack =
           updated.count > 0
             ? "配信停止を承りました。今後の一括配信は届きません。\n再開希望時は「再開」とお送りください。"

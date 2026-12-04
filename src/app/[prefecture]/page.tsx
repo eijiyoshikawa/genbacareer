@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 import { notFound } from "next/navigation"
 import Link from "next/link"
 import { prisma } from "@/lib/db"
+import { cachedQuery } from "@/lib/cached-query"
 import { JobCard } from "@/components/jobs/job-card"
 import { CONSTRUCTION_CATEGORY_VALUES } from "@/lib/categories"
 import { buildPrefectureDescription } from "@/lib/seo-text"
@@ -92,7 +93,11 @@ export default async function PrefecturePage({ params }: Props) {
   }
 
   // DB 未到達でもページが落ちないよう、try/catch で空配列にフォールバック。
-  const [jobs, total, categoryCounts] = await Promise.all([
+  // 一覧と件数は誰が見ても同じ結果なので短時間キャッシュする。以前はリクエストの
+  // たびに全クエリを並列で発行しており、クローラーが LP を巡回すると接続を使い切っていた。
+  // 失敗はキャッシュに載せず、その回だけ空表示にフォールバックする。
+  const loadListing = () =>
+    Promise.all([
     prisma.job
       .findMany({
         where,
@@ -114,17 +119,20 @@ export default async function PrefecturePage({ params }: Props) {
         },
         orderBy: { publishedAt: "desc" },
         take: limit,
-      })
-      .catch(() => []),
-    prisma.job.count({ where }).catch(() => 0),
+      }),
+    prisma.job.count({ where }),
     prisma.job
       .groupBy({
         by: ["category"],
         where,
         _count: { _all: true },
-      })
-      .catch(() => [] as Array<{ category: string; _count: { _all: number } }>),
-  ])
+      }),
+    ])
+  const [jobs, total, categoryCounts] = await cachedQuery(
+    ["lp-prefecture", prefecture, String(limit)],
+    300,
+    loadListing
+  ).catch((): Awaited<ReturnType<typeof loadListing>> => [[], 0, []])
 
   const breadcrumb = {
     "@context": "https://schema.org",

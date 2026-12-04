@@ -79,9 +79,13 @@ export async function syncApplicationToCalendar(applicationId: string): Promise<
       attendees: app.user.email ? [app.user.email] : undefined,
     }
 
-    if (app.googleCalendarEventId) {
-      await updateCalendarEvent(app.companyId, app.googleCalendarEventId, input)
-    } else {
+    // 予定が見つからなければ作り直す。以前は更新の失敗を握りつぶして古い ID を
+    // 持ち続けたため、Google 側で予定を消すか別アカウントで再連携すると、その応募の
+    // 面接予定は二度とカレンダーに載らなかった。
+    const updated = app.googleCalendarEventId
+      ? await updateCalendarEvent(app.companyId, app.googleCalendarEventId, input)
+      : false
+    if (!updated) {
       const eventId = await createCalendarEvent(app.companyId, input)
       await prisma.application.update({
         where: { id: app.id },

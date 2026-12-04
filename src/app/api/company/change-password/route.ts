@@ -1,7 +1,7 @@
 import { type NextRequest } from "next/server"
 import { z } from "zod"
 import bcrypt from "bcryptjs"
-import { auth } from "@/lib/auth"
+import { auth, unstable_update } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 
 const schema = z.object({
@@ -69,6 +69,14 @@ export async function POST(request: NextRequest) {
       // 本人がPWを変えたら admin 控え（平文）は破棄する
       issuedLoginPassword: null,
     },
+  })
+
+  // 他の端末のセッションはパスワードの指紋の変化で 5 分以内に失効する。
+  // この端末のセッションだけは指紋を取り直して維持する (失敗しても変更自体は完了)。
+  await unstable_update({}).catch((e) => {
+    console.warn(
+      `[change-password] session refresh failed: ${e instanceof Error ? e.message : e}`
+    )
   })
 
   return Response.json({ ok: true })

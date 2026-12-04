@@ -49,11 +49,14 @@ export async function POST(request: Request) {
     const uploaded = await prisma.uploadedFile.create({
       data: {
         userId: session.user.id,
-        fileName: file.name,
+        // 列の上限 (fileName 255 / mimeType 100) を超えると、アップロード済みの
+        // ファイルだけがストレージに残り (どの行からも参照されず退会時も消えない)、
+        // Prisma のエラー文がそのまま画面に出ていた。収まるように切り詰める。
+        fileName: file.name.slice(-255),
         fileType,
         fileUrl: url,
         fileSize: file.size,
-        mimeType: file.type,
+        mimeType: file.type.slice(0, 100),
       },
     })
 

@@ -30,6 +30,8 @@ interface SendEmailParams {
   html: string
   /** プレーンテキスト版 (multipart/alternative で送信)。省略可。 */
   text?: string
+  /** 返信先。問い合わせフォームなど、返信を送信者本人へ向けたいときに指定する。 */
+  replyTo?: string
 }
 
 let cachedTransporter: nodemailer.Transporter | null = null
@@ -79,7 +81,7 @@ export function isPlaceholderEmail(address: string): boolean {
   return /@((line|deleted)\.local|agency\.genbacareer\.jp)$/i.test(address.trim())
 }
 
-export async function sendEmail({ to, subject, html, text }: SendEmailParams) {
+export async function sendEmail({ to, subject, html, text, replyTo }: SendEmailParams) {
   if (isPlaceholderEmail(to)) {
     return { success: false, skipped: true }
   }
@@ -114,6 +116,7 @@ export async function sendEmail({ to, subject, html, text }: SendEmailParams) {
       subject,
       html,
       ...(text ? { text } : {}),
+      ...(replyTo ? { replyTo } : {}),
     })
     return { success: true }
   } catch (e) {

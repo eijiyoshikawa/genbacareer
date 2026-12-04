@@ -65,14 +65,15 @@ export async function GET(request: Request) {
   // 採用確定 (hired) なのに請求レコードが無い応募。ステータス更新と請求作成は別処理のため、
   // 作成側だけが一時的な DB エラー等で失敗すると、発行待ちリストにも本メールにも現れず
   // 請求漏れになる。成果報酬プランの直近 90 日分を数えて知らせる (自動作成はしない)。
+  const unbilledWhere = {
+    status: "hired" as const,
+    billingEvent: null,
+    hiredAt: { gte: new Date(Date.now() - 90 * 24 * 60 * 60 * 1000) },
+    company: { planType: "success_fee" as const },
+  }
   const unbilledHires = await prisma.application
     .findMany({
-      where: {
-        status: "hired",
-        billingEvent: null,
-        hiredAt: { gte: new Date(Date.now() - 90 * 24 * 60 * 60 * 1000) },
-        company: { planType: "success_fee" },
-      },
+      where: unbilledWhere,
       select: { id: true, company: { select: { name: true } }, job: { select: { title: true } } },
       orderBy: { hiredAt: "desc" },
       take: 20,
@@ -81,7 +82,13 @@ export async function GET(request: Request) {
       console.error("[cron/billing-todo-digest] unbilled hire check failed:", e)
       return []
     })
-  const unbilledCount = unbilledHires.length
+  // 一覧は 20 件までだが、件数は全体を数える (以前は 20 件で頭打ちになっていた)
+  const unbilledCount =
+    unbilledHires.length < 20
+      ? unbilledHires.length
+      : await prisma.application
+          .count({ where: unbilledWhere })
+          .catch(() => unbilledHires.length)
 
   const totalTasks = pendingCount + refundCount + unbilledCount
 

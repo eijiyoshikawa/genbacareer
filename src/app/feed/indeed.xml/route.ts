@@ -45,13 +45,16 @@ function formatSalary(job: {
   salaryMax: number | null
   salaryType: string | null
 }): string {
-  if (!job.salaryMin && !job.salaryMax) return ""
+  // 0 以下は未入力扱い。最大 0 のまま出すと「300万〜0 円」になっていた。
+  const lo = job.salaryMin != null && job.salaryMin > 0 ? job.salaryMin : null
+  const hi = job.salaryMax != null && job.salaryMax > 0 ? job.salaryMax : null
+  if (lo == null && hi == null) return ""
   const unit =
     job.salaryType === "hourly"
       ? "yearly" // Indeed は yearly を推奨だが時給は別途扱う
       : "yearly"
-  const min = job.salaryMin ?? job.salaryMax ?? 0
-  const max = job.salaryMax ?? job.salaryMin ?? 0
+  const min = lo ?? hi ?? 0
+  const max = Math.max(hi ?? lo ?? 0, min)
   // 月給/時給は Indeed 仕様で yearly に換算
   // 日給 (HelloWork 由来) は年 250 日換算。未換算だと日給 15,000 円が年収 15,000 円と表示される。
   const factor =

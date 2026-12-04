@@ -9,6 +9,8 @@
  */
 
 import { prisma } from "@/lib/db"
+import { cachedQuery } from "@/lib/cached-query"
+import { CONSTRUCTION_CATEGORY_VALUES } from "@/lib/categories"
 import type { Metadata } from "next"
 import { PREFECTURE_COORDS, JAPAN_CENTER, JAPAN_ZOOM } from "@/lib/prefecture-coords"
 import { JobMapClient } from "./map-client"
@@ -28,11 +30,18 @@ export const dynamic = "force-dynamic"
 export const revalidate = 600
 
 export default async function JobMapPage() {
-  const rows = await prisma.job.groupBy({
-    by: ["prefecture"],
-    where: { status: "active" },
-    _count: { _all: true },
-  })
+  // 全求人の集計なので短時間キャッシュする (force-dynamic のため revalidate は効かない)。
+  // 建設業以外の求人は他の公開一覧と同じく数えない。DB 障害時は 500 にせず 0 件で描画する。
+  const rows = await cachedQuery(["jobs-map-prefecture-counts"], 600, () =>
+    prisma.job.groupBy({
+      by: ["prefecture"],
+      where: {
+        status: "active",
+        category: { in: [...CONSTRUCTION_CATEGORY_VALUES] },
+      },
+      _count: { _all: true },
+    })
+  ).catch(() => [] as Array<{ prefecture: string; _count: { _all: number } }>)
 
   const points = rows
     .map((r) => {

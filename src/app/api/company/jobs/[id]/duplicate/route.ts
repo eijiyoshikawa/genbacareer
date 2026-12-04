@@ -36,6 +36,23 @@ export async function POST(
     return Response.json({ error: "求人が見つかりません" }, { status: 404 })
   }
 
+  // 運営が掲載終了にした求人は複製させない。再公開の禁止は求人 ID 単位
+  // (監査ログ) で見ているため、複製して新しい ID にすれば同じ内容を公開できていた。
+  const adminClosed = await prisma.auditLog.findFirst({
+    where: { resourceType: "job", resourceId: id, action: "admin_close" },
+    select: { id: true },
+  })
+  if (adminClosed) {
+    return Response.json(
+      {
+        error:
+          "この求人は運営により掲載終了となっているため複製できません。再掲載をご希望の場合はお問い合わせください",
+        code: "CLOSED_BY_ADMIN",
+      },
+      { status: 403 }
+    )
+  }
+
   const created = await prisma.job.create({
     data: {
       companyId: ctx.companyId,
@@ -80,6 +97,9 @@ export async function POST(
         description: original.description,
         prefecture: original.prefecture,
       }),
+      // 運営が個別に設定した成果報酬額を引き継ぐ。落とすと複製した求人の採用時に
+      // 自動算出額 (またはフォールバック額) で請求されていた。
+      hiringFeeAmount: original.hiringFeeAmount,
       // hellowork 拡張フィールドは複製対象外（参照系のため）
     },
   })

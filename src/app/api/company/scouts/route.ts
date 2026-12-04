@@ -216,7 +216,8 @@ export async function POST(request: NextRequest) {
     data: {
       userId,
       type: "scout",
-      title: `${job.company?.name ?? "企業"}からスカウトが届きました`,
+      // notifications.title は VarChar(200)。長い企業名だと作成に失敗し通知が届かなかった
+      title: `${job.company?.name ?? "企業"}からスカウトが届きました`.slice(0, 200),
       body: buildScoutExcerpt(body, 80),
       linkUrl: `/mypage/scouts/${scout.id}`,
       refId: scout.id,

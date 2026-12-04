@@ -1,5 +1,6 @@
 import Link from "next/link"
 import { prisma } from "@/lib/db"
+import { cachedQuery } from "@/lib/cached-query"
 import {
   CONSTRUCTION_CATEGORY_VALUES,
   getCategoryLabel,
@@ -7,8 +8,9 @@ import {
 import { Banknote, TrendingUp, MapPin, Briefcase } from "lucide-react"
 import type { Metadata } from "next"
 
-// ビルド時の DB 接続枯渇を回避するため、初回リクエスト時にレンダリング。
-// ISR (revalidate=3600) で 2 回目以降はキャッシュ応答。
+// ビルド時の DB 接続枯渇を回避するため、リクエスト時にレンダリングする。
+// 集計結果は cachedQuery で 1 時間キャッシュする (force-dynamic のため ISR は効かず、
+// 以前は表示のたびに全求人の集計を 2 本並列で実行していた)。
 export const dynamic = "force-dynamic"
 export const revalidate = 0
 
@@ -36,48 +38,44 @@ async function aggregateBy(
   field: "prefecture" | "category"
 ): Promise<Aggregation[]> {
   // SQL で AVG / MAX / MIN を集計。salary_min を主軸に、salaryMax > 0 のもののみ。
-  try {
-    const rows = await prisma.$queryRawUnsafe<
-      Array<{
-        key: string
-        count: bigint
-        avg: number | null
-        max: number | null
-        min: number | null
-      }>
-    >(
-      `
-      SELECT
-        ${field} AS key,
-        COUNT(*)::bigint AS count,
-        AVG(salary_min)::float AS avg,
-        MAX(salary_max)::int AS max,
-        MIN(salary_min)::int AS min
-      FROM jobs
-      WHERE status = 'active'
-        AND category = ANY($1)
-        AND salary_min IS NOT NULL
-        AND salary_min > 0
-        -- 月給ベースのみ集計する。時給 1,200 円と年収 400 万円を同じ列で
-        -- 平均すると意味のない数値になる (/salary/[range] と同じ基準)。
-        AND (salary_type = 'monthly' OR salary_type IS NULL)
-      GROUP BY ${field}
-      HAVING COUNT(*) >= 3
-      ORDER BY AVG(salary_min) DESC
-      LIMIT 20;
-      `,
-      [...CONSTRUCTION_CATEGORY_VALUES]
-    )
-    return rows.map((r) => ({
-      key: r.key,
-      count: Number(r.count),
-      avg: Math.round(r.avg ?? 0),
-      max: r.max ?? 0,
-      min: r.min ?? 0,
-    }))
-  } catch {
-    return []
-  }
+  const rows = await prisma.$queryRawUnsafe<
+    Array<{
+      key: string
+      count: bigint
+      avg: number | null
+      max: number | null
+      min: number | null
+    }>
+  >(
+    `
+    SELECT
+      ${field} AS key,
+      COUNT(*)::bigint AS count,
+      AVG(salary_min)::float AS avg,
+      MAX(salary_max)::int AS max,
+      MIN(salary_min)::int AS min
+    FROM jobs
+    WHERE status = 'active'
+      AND category = ANY($1)
+      AND salary_min IS NOT NULL
+      AND salary_min > 0
+      -- 月給ベースのみ集計する。時給 1,200 円と年収 400 万円を同じ列で
+      -- 平均すると意味のない数値になる (/salary/[range] と同じ基準)。
+      AND (salary_type = 'monthly' OR salary_type IS NULL)
+    GROUP BY ${field}
+    HAVING COUNT(*) >= 3
+    ORDER BY AVG(salary_min) DESC
+    LIMIT 20;
+    `,
+    [...CONSTRUCTION_CATEGORY_VALUES]
+  )
+  return rows.map((r) => ({
+    key: r.key,
+    count: Number(r.count),
+    avg: Math.round(r.avg ?? 0),
+    max: r.max ?? 0,
+    min: r.min ?? 0,
+  }))
 }
 
 function formatYen(n: number): string {
@@ -86,10 +84,12 @@ function formatYen(n: number): string {
 }
 
 export default async function SalaryRankingPage() {
-  const [byPrefecture, byCategory] = await Promise.all([
-    aggregateBy("prefecture"),
-    aggregateBy("category"),
-  ])
+  // 失敗はキャッシュに載せず、その回だけ空表示にする
+  const [byPrefecture, byCategory] = await cachedQuery(
+    ["salary-ranking"],
+    3600,
+    async () => [await aggregateBy("prefecture"), await aggregateBy("category")]
+  ).catch((): Aggregation[][] => [[], []])
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8">

@@ -1,7 +1,9 @@
 /**
  * 月額 / SNS プラン満了後の planTier 降格 cron (C2 補完)。
  *
- * 毎日 05:00 UTC (= 14:00 JST) に Vercel Cron Jobs から呼び出す。
+ * 毎日 15:10 UTC (= 00:10 JST) に Vercel Cron Jobs から呼び出す。
+ * planPaidUntil は最終日の 23:59:59 JST で保存されるため、日付が変わった直後に降格する
+ * (以前は 14:00 JST 実行で、満了後も半日ほど上位表示が続いていた)。
  * Authorization ヘッダーで CRON_SECRET を検証。
  *
  * 対象:

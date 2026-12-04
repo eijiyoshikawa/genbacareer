@@ -8,7 +8,9 @@
 import { createClient } from "@supabase/supabase-js"
 
 const BUCKET_NAME = "company-media"
-const MAX_FILE_SIZE = 5 * 1024 * 1024 // 5MB（写真）
+// Vercel の関数はリクエスト本文が 4.5MB を超えると関数に届く前に 413 で拒否する。
+// 5MB と案内していたため、4.5〜5MB の写真は理由の出ないまま必ず失敗していた。
+const MAX_FILE_SIZE = 4 * 1024 * 1024 // 4MB（写真）
 const MIN_FILE_SIZE = 100 // 100 bytes 未満は壊れた画像 / 0 byte spam
 const ALLOWED_MIME = ["image/jpeg", "image/png", "image/webp"] as const
 
@@ -77,7 +79,7 @@ export async function uploadCompanyImage(
     throw new Error("ファイルが小さすぎます（壊れた画像 / 0 byte の可能性）")
   }
   if (file.size > MAX_FILE_SIZE) {
-    throw new Error("ファイルサイズは 5MB 以下にしてください")
+    throw new Error("ファイルサイズは 4MB 以下にしてください")
   }
 
   // 2) クライアントが申告した MIME（補助チェック）
@@ -139,7 +141,7 @@ export async function uploadUserAvatar(
     throw new Error("ファイルが小さすぎます（壊れた画像 / 0 byte の可能性）")
   }
   if (file.size > MAX_FILE_SIZE) {
-    throw new Error("ファイルサイズは 5MB 以下にしてください")
+    throw new Error("ファイルサイズは 4MB 以下にしてください")
   }
   if (!(ALLOWED_MIME as readonly string[]).includes(file.type)) {
     throw new Error("JPEG / PNG / WebP のみアップロード可能です")
