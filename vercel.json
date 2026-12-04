@@ -39,6 +39,10 @@
       "schedule": "0 * * * *"
     },
     {
+      "path": "/api/cron/rescreen-jobs",
+      "schedule": "40 2 * * *"
+    },
+    {
       "path": "/api/cron/saved-search-alerts",
       "schedule": "0 9 * * *"
     },

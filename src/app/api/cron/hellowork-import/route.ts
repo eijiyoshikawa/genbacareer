@@ -167,6 +167,7 @@ export async function GET(request: Request) {
       updated: stats.updated,
       closed: stats.closed,
       skipped: stats.skipped,
+      excluded: stats.excluded,
       errors: stats.errors,
       durationMs: Date.now() - t0,
       timestamp: new Date().toISOString(),

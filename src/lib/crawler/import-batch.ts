@@ -39,6 +39,8 @@ export interface ImportStats {
   closed: number
   /** 建設業カテゴリにマッチせずスキップした件数 */
   skipped: number
+  /** 非建設と判定され、既存の active 求人を closed にした件数 */
+  excluded: number
   /** エラーが発生した件数 */
   errors: number
   /** 処理対象の総件数 */
@@ -393,6 +395,30 @@ export const BLOCKED_OCCUPATION_PATTERN = new RegExp(
     "スクールバス",
     "高速バス",
     "送迎バス",
+    // 一般貨物・倉庫・物流（建設資材・重機輸送は inferCategory の建設文脈判定で残る）
+    "一般貨物",
+    "貨物運送",
+    "運行管理",
+    "配車業務",
+    "配車係",
+    "フォークリフト",
+    "倉庫内",
+    "庫内作業",
+    "ピッキング",
+    "仕分けスタッフ",
+    "仕分け作業",
+    // 警備（交通誘導警備は工事現場常駐でも警備業のため対象外）
+    "警備員",
+    "警備スタッフ",
+    "交通誘導",
+    "施設警備",
+    "雑踏警備",
+    // 清掃（建築現場の美装・引渡し前クリーニングは通常「美装」表記のため巻き込まない）
+    "清掃スタッフ",
+    "清掃員",
+    "ビル清掃",
+    "ハウスクリーニング",
+    "日常清掃",
     // 消防士（消防設備士・消防設備工事は対象内）
     "消防士",
     "消防職員",
@@ -576,9 +602,12 @@ export function inferCategory(
 
   // ドライバー・運転手: 一般貨物（食品・雑貨・宅配等）は対象外。
   // 建設車両・建設現場の文脈がある場合のみ「ドライバー・重機」として取り込む。
+  // NOTE: 「現場」「資材」「工事」「建設」「建築」の単独語は「物流現場」「梱包資材」
+  // 「道路工事迂回」等の一般運送求人でも登場し誤通過を生んだため、
+  // 建設車両・建設資材を直接表す語と複合語のみに限定する。
   if (/ドライバー|運転手|トラック/.test(titleLower)) {
     const constructionDriver =
-      /重機|建設機械|建機|クレーン|ダンプ|ショベル|ユンボ|ミキサー|生コン|ユニック|回送|セルフローダ|土砂|砕石|残土|アスファルト|高所作業車|杭|建設|建築|土木|現場|資材|鉄骨|足場|型枠|解体|産廃|工事/.test(
+      /重機|建設機械|建機|クレーン|ダンプ|ショベル|ユンボ|ミキサー|生コン|ユニック|回送|セルフローダ|土砂|砕石|残土|アスファルト|高所作業車|杭|建設現場|工事現場|建築現場|解体現場|建設資材|建築資材|建材|住宅資材|足場|型枠|鉄骨|土木|解体|産廃/.test(
         text
       )
     return constructionDriver ? "driver" : null
@@ -732,6 +761,7 @@ export async function importHelloworkJobs(
   let updated = 0
   let closed = 0
   let skipped = 0
+  let excluded = 0
   let errors = 0
   const importErrors: ImportError[] = []
 
@@ -828,8 +858,8 @@ export async function importHelloworkJobs(
         // 内容変更で対象外になった場合は掲載を終了する。スキップするだけだと
         // 有効期限 (数週間〜数ヶ月) まで建設カテゴリのまま掲載され続けていた。
         if (!dryRun && existingByHwId.has(job.helloworkId)) {
-          await prisma.job
-            .updateMany({
+          try {
+            const result = await prisma.job.updateMany({
               where: {
                 helloworkId: job.helloworkId,
                 source: "hellowork",
@@ -837,12 +867,13 @@ export async function importHelloworkJobs(
               },
               data: { status: "closed" },
             })
-            .catch((e) =>
-              console.warn(
-                `[import-batch] 対象外になった求人の掲載終了に失敗 (${job.helloworkId}):`,
-                e instanceof Error ? e.message : e
-              )
+            excluded += result.count
+          } catch (e) {
+            console.warn(
+              `[import-batch] 対象外になった求人の掲載終了に失敗 (${job.helloworkId}):`,
+              e instanceof Error ? e.message : e
             )
+          }
         }
         continue
       }
@@ -1026,6 +1057,12 @@ export async function importHelloworkJobs(
     }
   }
 
+  if (excluded > 0) {
+    console.info(
+      `[import-batch] 非建設と判定された既存求人 ${excluded} 件を closed に変更しました`
+    )
+  }
+
   // -------------------------------------------------------
   // Step 2: 孤立した HW 求人を closed にする
   // ハローワーク側で掲載終了した求人を検知して非公開にする
@@ -1071,6 +1108,7 @@ export async function importHelloworkJobs(
     updated,
     closed,
     skipped,
+    excluded,
     errors,
     totalProcessed: jobs.length,
     startedAt,
@@ -1083,6 +1121,7 @@ export async function importHelloworkJobs(
   console.info(`  更新: ${stats.updated} 件`)
   console.info(`  終了 (closed): ${stats.closed} 件`)
   console.info(`  スキップ (非建設業): ${stats.skipped} 件`)
+  console.info(`  既存求人の除外 (非建設業): ${stats.excluded} 件`)
   console.info(`  エラー: ${stats.errors} 件`)
   console.info(`  処理時間: ${stats.durationMs}ms`)
 
