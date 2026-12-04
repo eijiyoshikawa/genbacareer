@@ -27,6 +27,7 @@ import {
 } from "@/lib/line-messaging"
 import { prisma } from "@/lib/db"
 import { generateAiReply, isAiReplyConfigured } from "@/lib/ai-reply"
+import { checkLineAiReplyLimit, checkLineAutoBindLimit } from "@/lib/usage-limits"
 
 export const dynamic = "force-dynamic"
 export const runtime = "nodejs"
@@ -146,6 +147,10 @@ async function tryAutoBind(
   )
   const emailCandidates = normalized.match(EMAIL_REGEX) ?? []
   if (phoneCandidates.length === 0 && emailCandidates.length === 0) return null
+
+  // 照合の試行回数を絞る。「紐付けました」の返信の有無から、その番号・アドレスで
+  // 応募した人がいるかを探れてしまうため、番号を変えながらの連投を止める。
+  if (!checkLineAutoBindLimit(userId).allowed) return null
 
   const since = new Date(Date.now() - AUTO_BIND_WINDOW_DAYS * 24 * 60 * 60 * 1000)
 
@@ -535,8 +540,11 @@ async function handleEvent(ev: LineEvent): Promise<void> {
         return
       }
 
-      // AI フォールバック（ANTHROPIC_API_KEY 設定時のみ）
-      if (isAiReplyConfigured()) {
+      // AI フォールバック（ANTHROPIC_API_KEY 設定時のみ）。
+      // 定型応答と違って 1 回ごとに AI API の料金がかかる。以前は回数の上限が無く、
+      // 友だち追加した人が定型応答に当たらない文面を送り続けるだけで、いくらでも
+      // 呼び出せた。送信者が分からないイベントでは呼ばず、送信者ごとに回数を絞る。
+      if (isAiReplyConfigured() && userId && checkLineAiReplyLimit(userId).allowed) {
         const aiReply = await generateAiReply(text, profile?.displayName ?? null)
         if (aiReply) {
           await replyMessage(ev.replyToken, [{ type: "text", text: aiReply }])
