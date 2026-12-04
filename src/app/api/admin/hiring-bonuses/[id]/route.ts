@@ -8,6 +8,7 @@ import { z } from "zod"
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { toActorUuid } from "@/lib/actor-id"
+import { logAudit } from "@/lib/audit-log"
 
 export const dynamic = "force-dynamic"
 
@@ -73,5 +74,24 @@ export async function PATCH(
   }
 
   await prisma.hiringBonus.update({ where: { id }, data })
+
+  // 求職者への支払いに関わる操作。誰が承認・支払済・却下にしたかを残す。
+  await logAudit({
+    actorType: "admin",
+    actorId: session?.user?.id ?? null,
+    actorEmail: session?.user?.email ?? null,
+    resourceType: "hiring_bonus",
+    resourceId: id,
+    action: parsed.data.action,
+    summary: `採用決定ボーナスを ${row.status} → ${String(data.status)} に変更`,
+    diff: {
+      previousStatus: row.status,
+      newStatus: data.status,
+      ...(parsed.data.action === "reject"
+        ? { rejectionReason: parsed.data.rejectionReason ?? null }
+        : {}),
+    },
+  })
+
   return Response.json({ ok: true })
 }

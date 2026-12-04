@@ -11,6 +11,7 @@ import { type NextRequest } from "next/server"
 import { z } from "zod"
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
+import { logAudit } from "@/lib/audit-log"
 
 const schema = z.object({
   paymentMethod: z.enum(["moneyforward"]),
@@ -52,7 +53,7 @@ export async function PATCH(
 
   const company = await prisma.company.findUnique({
     where: { id },
-    select: { id: true },
+    select: { id: true, paymentMethod: true },
   })
   if (!company) {
     return Response.json({ error: "企業が見つかりません" }, { status: 404 })
@@ -61,6 +62,20 @@ export async function PATCH(
   await prisma.company.update({
     where: { id },
     data: { paymentMethod: parsed.data.paymentMethod },
+  })
+
+  await logAudit({
+    actorType: "admin",
+    actorId: (session.user as { id?: string }).id ?? null,
+    actorEmail: session.user?.email ?? null,
+    resourceType: "company",
+    resourceId: id,
+    action: "payment_method_update",
+    summary: `支払方法を変更: ${company.paymentMethod ?? "未設定"} → ${parsed.data.paymentMethod}`,
+    diff: {
+      previousPaymentMethod: company.paymentMethod ?? null,
+      newPaymentMethod: parsed.data.paymentMethod,
+    },
   })
 
   return Response.json({ success: true, paymentMethod: parsed.data.paymentMethod })

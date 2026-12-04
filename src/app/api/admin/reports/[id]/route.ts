@@ -3,6 +3,7 @@ import { z } from "zod"
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { toActorUuid } from "@/lib/actor-id"
+import { logAudit } from "@/lib/audit-log"
 
 const patchSchema = z.object({
   status: z.enum(["resolved", "dismissed"]),
@@ -58,6 +59,17 @@ export async function PATCH(
       resolvedAt: new Date(),
       resolvedBy: toActorUuid(session.user.id),
     },
+  })
+
+  await logAudit({
+    actorType: "admin",
+    actorId: session.user.id ?? null,
+    actorEmail: session.user.email ?? null,
+    resourceType: "report",
+    resourceId: id,
+    action: parsed.data.status,
+    summary: `通報を${parsed.data.status === "resolved" ? "対応済み" : "対応不要"}にした`,
+    diff: { previousStatus: report.status, newStatus: parsed.data.status },
   })
 
   return Response.json({ ok: true })

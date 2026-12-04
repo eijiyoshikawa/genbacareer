@@ -18,6 +18,7 @@ import { z } from "zod"
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { toActorUuid } from "@/lib/actor-id"
+import { logAudit } from "@/lib/audit-log"
 
 export const dynamic = "force-dynamic"
 export const runtime = "nodejs"
@@ -29,7 +30,32 @@ async function requireAdmin() {
   if (!session?.user) return null
   const u = session.user as SessionUser
   if (u.role !== "admin") return null
-  return { userId: toActorUuid(u.id) }
+  return {
+    userId: toActorUuid(u.id),
+    actorId: u.id ?? null,
+    email: session.user.email ?? null,
+  }
+}
+
+/** 返金 (戻入) に関わる操作の記録を残す。 */
+async function logResignationAction(
+  me: { actorId: string | null; email: string | null },
+  resignationId: string,
+  action: "approve" | "reject" | "mark_invoiced",
+  previousStatus: string,
+  newStatus: string,
+  adminNote?: string | null
+): Promise<void> {
+  await logAudit({
+    actorType: "admin",
+    actorId: me.actorId,
+    actorEmail: me.email,
+    resourceType: "early_resignation",
+    resourceId: resignationId,
+    action,
+    summary: `戻入申請を ${previousStatus} → ${newStatus} に変更`,
+    diff: { previousStatus, newStatus, ...(adminNote ? { adminNote } : {}) },
+  })
 }
 
 const patchSchema = z.discriminatedUnion("action", [
@@ -97,6 +123,7 @@ export async function PATCH(
           approvedAt: now,
         },
       })
+      await logResignationAction(me, id, "approve", row.status, "approved", parsed.data.adminNote)
       return Response.json({ ok: true })
     }
     case "reject": {
@@ -115,6 +142,7 @@ export async function PATCH(
           rejectedAt: now,
         },
       })
+      await logResignationAction(me, id, "reject", row.status, "rejected", parsed.data.adminNote)
       return Response.json({ ok: true })
     }
     case "mark_invoiced": {
@@ -132,6 +160,7 @@ export async function PATCH(
           invoicedAt: now,
         },
       })
+      await logResignationAction(me, id, "mark_invoiced", row.status, "invoiced")
       return Response.json({ ok: true })
     }
   }
