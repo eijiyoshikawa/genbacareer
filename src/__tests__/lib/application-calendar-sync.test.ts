@@ -11,6 +11,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 type Row = {
   id: string
   companyId: string | null
+  status: string
   interviewAt: Date | null
   interviewVenue: string | null
   interviewUrl: string | null
@@ -28,6 +29,8 @@ const state = vi.hoisted(() => ({
   /** createCalendarEvent が解決する前に差し込む処理 (並行実行の再現用) */
   beforeCreateResolves: null as null | (() => Promise<void>),
   createShouldFail: false,
+  userStatus: "active",
+  userPrefs: null as unknown,
 }))
 
 vi.mock("@/lib/db", () => ({
@@ -37,7 +40,12 @@ vi.mock("@/lib/db", () => ({
         state.row
           ? {
               ...state.row,
-              user: { name: "山田 太郎", email: "taro@example.com" },
+              user: {
+                name: "山田 太郎",
+                email: "taro@example.com",
+                status: state.userStatus,
+                notificationPrefs: state.userPrefs,
+              },
               job: { title: "型枠大工" },
               company: { name: "テスト建設" },
             }
@@ -75,6 +83,8 @@ vi.mock("@/lib/google-calendar", () => ({
     if (state.createShouldFail) throw new Error("Calendar createEvent failed: 500")
     const hook = state.beforeCreateResolves
     state.beforeCreateResolves = null
+    state.userStatus = "active"
+    state.userPrefs = null
     if (hook) await hook()
     const id = `event${state.nextEventNo++}`
     state.events.set(id, input.startIso)
@@ -104,6 +114,7 @@ function setRow(overrides: Partial<Row> = {}) {
   state.row = {
     id: APP_ID,
     companyId: COMPANY_ID,
+    status: "interview",
     interviewAt: FIRST,
     interviewVenue: null,
     interviewUrl: null,
@@ -247,5 +258,40 @@ describe("syncApplicationToCalendar", () => {
 
     expect(deleteCalendarEvent).not.toHaveBeenCalled()
     expect(state.row?.googleCalendarEventId).toBeNull()
+  })
+
+  it("不採用・辞退になった応募は、面接日時が残っていても予定を取り消す", async () => {
+    for (const status of ["rejected", "withdrawn"]) {
+      state.events.clear()
+      state.events.set("event-x", FIRST.toISOString())
+      setRow({ status, googleCalendarEventId: "event-x" })
+      await syncApplicationToCalendar(APP_ID)
+      expect(state.events.has("event-x")).toBe(false)
+      expect(state.row?.googleCalendarEventId).toBeNull()
+    }
+    expect(createCalendarEvent).not.toHaveBeenCalled()
+  })
+
+  it("退会済み・メール通知 OFF の求職者は招待しない (企業側の予定だけ作る)", async () => {
+    const cases: Array<[string, unknown]> = [
+      ["deleted", null],
+      ["active", { emailEnabled: false }],
+    ]
+    for (const [userStatus, prefs] of cases) {
+      vi.clearAllMocks()
+      state.userStatus = userStatus
+      state.userPrefs = prefs
+      setRow()
+      await syncApplicationToCalendar(APP_ID)
+      const input = vi.mocked(createCalendarEvent).mock.calls[0][1] as { attendees?: string[] }
+      expect(input.attendees).toBeUndefined()
+    }
+    vi.clearAllMocks()
+    state.userStatus = "active"
+    state.userPrefs = null
+    setRow()
+    await syncApplicationToCalendar(APP_ID)
+    const input = vi.mocked(createCalendarEvent).mock.calls[0][1] as { attendees?: string[] }
+    expect(input.attendees).toEqual(["taro@example.com"])
   })
 })

@@ -27,8 +27,15 @@ import {
   updateCalendarEvent,
   type CalendarEventInput,
 } from "@/lib/google-calendar"
+import { parsePrefs } from "@/lib/notification-prefs"
 
 const DEFAULT_DURATION_MIN = 60
+
+/**
+ * 面接が行われない (=予定を消す) 応募ステータス。
+ * 不採用・辞退のあとも予定が残ると、求職者に有効な招待が届いたままになっていた。
+ */
+const CLOSED_STATUSES: ReadonlySet<string> = new Set(["rejected", "withdrawn"])
 
 /**
  * 「作成中」の印。`creating:<書き込んだ時刻(ミリ秒)>` の形で googleCalendarEventId に入れる。
@@ -61,11 +68,14 @@ async function loadApplication(applicationId: string) {
     select: {
       id: true,
       companyId: true,
+      status: true,
       interviewAt: true,
       interviewVenue: true,
       interviewUrl: true,
       googleCalendarEventId: true,
-      user: { select: { name: true, email: true } },
+      user: {
+        select: { name: true, email: true, status: true, notificationPrefs: true },
+      },
       job: { select: { title: true } },
       company: { select: { name: true } },
     },
@@ -95,7 +105,15 @@ function buildEventInput(app: SyncTarget, start: Date): CalendarEventInput {
     startIso: start.toISOString(),
     endIso: addMinutes(start, DEFAULT_DURATION_MIN).toISOString(),
     location: app.interviewVenue ?? app.interviewUrl ?? undefined,
-    attendees: app.user.email ? [app.user.email] : undefined,
+    // 招待メールは Google から求職者へ直接届く。退会・凍結済みの人 (メールは
+    // deleted+<id>@deleted.local でバウンスする) や、通知設定でメールを OFF に
+    // している人は招待しない (企業側カレンダーの予定としては残す)。
+    attendees:
+      app.user.email &&
+      app.user.status === "active" &&
+      parsePrefs(app.user.notificationPrefs).emailEnabled
+        ? [app.user.email]
+        : undefined,
   }
 }
 
@@ -158,7 +176,7 @@ async function createEventOnce(app: SyncTarget, input: CalendarEventInput): Prom
  * @returns 予定を新しく作成したら true
  */
 async function syncOnce(app: SyncTarget): Promise<boolean> {
-  if (!app.interviewAt) {
+  if (!app.interviewAt || CLOSED_STATUSES.has(app.status)) {
     await removeEvent(app)
     return false
   }
@@ -183,7 +201,8 @@ function interviewChanged(before: SyncTarget, after: SyncTarget): boolean {
   return (
     (before.interviewAt?.getTime() ?? null) !== (after.interviewAt?.getTime() ?? null) ||
     before.interviewVenue !== after.interviewVenue ||
-    before.interviewUrl !== after.interviewUrl
+    before.interviewUrl !== after.interviewUrl ||
+    before.status !== after.status
   )
 }
 

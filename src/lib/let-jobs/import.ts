@@ -265,7 +265,16 @@ export async function importLetJobs(
     }
   }
   let closed = 0
-  if (plan.close.length > 0) {
+  // 「一覧に無い = 掲載終了」と判断できるのは、一覧を全件読めたときだけ。
+  // 形が読めない行があった (人事システム側の項目の型変更など) ときや、一覧が空
+  // (メンテナンス中の空応答など) のときに閉じると、読めなかっただけの求人まで
+  // 一斉に掲載終了になる。そのときは今回は閉じずに次回の取り込みに任せる。
+  const listIncomplete = parsed.invalid > 0 || parsed.fetched === 0
+  if (plan.close.length > 0 && listIncomplete) {
+    console.warn(
+      `[let-jobs] skip closing ${plan.close.length} job(s): list incomplete (fetched=${parsed.fetched}, invalid=${parsed.invalid})`
+    )
+  } else if (plan.close.length > 0) {
     const r = await prisma.job.updateMany({
       where: { id: { in: plan.close }, companyId: LET_AGENCY_COMPANY_ID, status: "active" },
       data: { status: "closed" },

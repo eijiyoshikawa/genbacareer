@@ -337,6 +337,16 @@ describe("紹介求人: 取り込みの実行", () => {
     expect(calls.updateMany[0]).toMatchObject({ where: { id: { in: ["gone"] }, companyId: LET_AGENCY_COMPANY_ID, status: "active" }, data: { status: "closed" } })
   })
 
+  it("読めない行があるとき・一覧が空のときは、一覧に無い求人を閉じない (読めなかっただけの求人を一斉に終了させない)", async () => {
+    const live = { id: "live", status: "active", displayPriority: 0, publishedAt: now, rawData: null }
+    for (const jobs of [[raw(), { id: 123 }], []]) {
+      const { prisma, calls } = fakePrisma([live])
+      const stats = await importLetJobs(prisma, { fetchImpl: respond({ ok: true, jobs }), env, now })
+      expect(stats).toMatchObject({ configured: true, closed: 0 })
+      expect(calls.updateMany).toHaveLength(0)
+    }
+  })
+
   it("取得に失敗したとき・応答の形がおかしいときは、何も書き換えずにエラーにする (掲載中の求人を閉じない)", async () => {
     for (const fetchImpl of [respond({ ok: false, error: "unauthorized" }, 401), respond({ ok: false }, 200), respond("<html>", 200)]) {
       const { prisma, calls } = fakePrisma([{ id: "live", status: "active", displayPriority: 0, publishedAt: now, rawData: null }])

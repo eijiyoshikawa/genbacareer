@@ -66,7 +66,7 @@ export async function GET(request: Request) {
           ? `/jobs?${qs}`
           : "/mypage/saved-searches"
 
-      await createNotification({
+      const delivered = await createNotification({
         userId: s.userId,
         type: "system",
         title: `🆕 「${s.name}」に新着求人 ${matches.length} 件`,
@@ -76,6 +76,11 @@ export async function GET(request: Request) {
         linkLabel: "新着求人を見る",
         refId: s.id,
       })
+      // 作成できなかった (一時的な DB 障害など) ときは記録を進めず、次回に再通知する
+      if (!delivered) {
+        errors.push(`search:${s.id}: notification not created`)
+        continue
+      }
 
       await prisma.savedSearch.update({
         where: { id: s.id },
@@ -148,7 +153,7 @@ export async function GET(request: Request) {
       const moreText =
         matches.length > 3 ? `\n... 他 ${matches.length - 3} 件` : ""
 
-      await createNotification({
+      const delivered = await createNotification({
         userId: f.userId,
         type: "system",
         title: `🆕 ${f.company.name} の新着求人 ${matches.length} 件`,
@@ -156,6 +161,10 @@ export async function GET(request: Request) {
         linkUrl: `/companies/${f.companyId}`,
         refId: f.companyId,
       })
+      if (!delivered) {
+        errors.push(`follow:${f.userId}/${f.companyId}: notification not created`)
+        continue
+      }
 
       await prisma.companyFollow.update({
         where: {
