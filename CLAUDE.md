@@ -57,6 +57,15 @@
 - 外部の求人サイト向けフィード（`/feed/indeed.xml`・`/jobs.xml`）には紹介求人を出さない
 - 建設の 8 職種に当てはまらない求人は取り込まない（`mapLetCategory`。上の「非建設業求人の混入防止」と同じ考え方）
 
+## イメージ写真（写真の無い求人に出す写真。2026-12-04 代表依頼）
+- 写真の無い求人には、職種に合う AI 生成のイメージ写真を出す。見え方・作り方・足し方は `docs/job-default-images.md`、
+  選び方は `src/lib/default-job-images.ts`、写真は `public/images/job-defaults/`
+- イメージ写真には必ず「写真はイメージです」を添える（`JobImageNotice`）。この表示を外さない
+- 顔が分かる人・読める文字やロゴ・安全面でおかしい場面の写真は入れない（基準は上の docs）
+- 外部フィード（`/feed/indeed.xml`・`/jobs.xml`）と構造化データにイメージ写真を出さない
+- 写真を足したら `node scripts/job-default-images/build.mjs` で一覧を書き直す（一覧は手で編集しない）。
+  費用がかかる画像生成を使うときは、先に持ち主へ確認する
+
 ## 管理画面のハブログイン（2026-12-04 代表依頼）
 - LET 経営ハブ（hub.let-inc.net）のカードから `/admin` に入れる。仕組み・設定・安全面の決めごとは `docs/hub-login.md`、
   実装は `src/lib/hub-sso.ts`・`src/lib/hub-sso-login.ts`・`src/app/api/admin/hub-login/route.ts`

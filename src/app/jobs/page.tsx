@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db"
 import { JobCard } from "@/components/jobs/job-card"
+import { assignDefaultJobImages } from "@/lib/default-job-images"
 import { EmptyJobsState } from "@/components/jobs/empty-jobs-state"
 import { CompareCart } from "@/components/jobs/compare-cart"
 import { SearchAutocomplete } from "@/components/jobs/search-autocomplete"
@@ -407,6 +408,11 @@ export default async function JobsPage({ searchParams }: Props) {
         )
       : await loadJobs()
 
+  // 写真の無い求人に出すイメージ写真。この画面の中で同じ写真が重ならないよう割り当てる
+  const defaultImages = assignDefaultJobImages(
+    jobs.filter((j) => !j.imageUrls?.[0])
+  )
+
   // ログイン中ならお気に入り Set を取得（カードの星表示用）
   const favoriteIds = loggedIn
     ? new Set(
@@ -725,6 +731,7 @@ export default async function JobsPage({ searchParams }: Props) {
                     isFavorite={favoriteIds.has(job.id)}
                     loggedIn={loggedIn}
                     variant="grid"
+                    defaultImage={defaultImages.get(job.id)}
                   />
                 ))}
               </div>
