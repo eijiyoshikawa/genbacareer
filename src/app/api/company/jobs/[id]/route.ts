@@ -32,16 +32,9 @@ const updateJobSchema = z.object({
   benefits: z.array(z.string()).optional(),
   tags: z.array(z.string()).optional(),
   videoUrls: z.array(z.string().url().max(500)).max(6).optional(),
-  // 求人画像は公開ページにそのまま埋め込む。https の公開 URL だけを受け付ける
-  imageUrls: z
-    .array(
-      z
-        .string()
-        .max(500)
-        .refine(isSafeHttpsUrl, "画像 URL は https:// で始まる公開 URL を指定してください")
-    )
-    .max(12)
-    .optional(),
+  // 求人画像は公開ページにそのまま埋め込む。https の公開 URL だけを受け付ける。
+  // 検査は保存済みの値と突き合わせてから行う (下の findNewUnsafeImageUrl)。
+  imageUrls: z.array(z.string().max(500)).max(12).optional(),
   status: z.enum(["draft", "active", "closed"]).optional(),
   /**
    * 楽観ロック用 ISO timestamp。GET で取得した updatedAt をそのまま PUT に
@@ -50,6 +43,16 @@ const updateJobSchema = z.object({
    */
   expectedUpdatedAt: z.string().datetime().optional(),
 })
+
+/** 送られてきた URL のうち、保存済みの一覧に無いもの (= 今回新しく足されたもの) */
+function onlyNewUrls(
+  submitted: string[] | undefined,
+  stored: string[] | null | undefined
+): string[] {
+  if (!submitted) return []
+  const known = new Set(stored ?? [])
+  return submitted.filter((url) => !known.has(url))
+}
 
 async function getCompanySession() {
   const session = await auth()
@@ -150,6 +153,8 @@ export async function PUT(
       trialPeriod: true,
       description: true,
       prefecture: true,
+      videoUrls: true,
+      imageUrls: true,
     },
   })
   if (!existing || existing.companyId !== ctx.companyId) {
@@ -175,11 +180,30 @@ export async function PUT(
 
   // 動画 URL は対応サービス (埋め込み表示できるもの) だけを受け付ける。
   // どの URL が原因か分かるよう、スキーマの汎用エラーとは別に返す。
-  const unsupportedVideoUrl = findUnsupportedVideoUrl(data.videoUrls ?? [])
+  //
+  // 編集画面は保存済みの URL を毎回すべて送り返す。検査を厳しくする前に保存された
+  // URL (http の画像、短縮 URL の動画など) をそのまま弾くと、タイトルを直すだけの
+  // 保存も 400 になり、古い求人が編集できなくなっていた。新しく足された URL だけを
+  // 検査する (保存済みの値は公開ページへの出力時にも検査している)。
+  const unsupportedVideoUrl = findUnsupportedVideoUrl(
+    onlyNewUrls(data.videoUrls, existing.videoUrls)
+  )
   if (unsupportedVideoUrl) {
     return Response.json(
       {
         error: `${UNSUPPORTED_VIDEO_URL_MESSAGE}: ${unsupportedVideoUrl.slice(0, 120)}`,
+      },
+      { status: 400 }
+    )
+  }
+
+  const unsafeImageUrl = onlyNewUrls(data.imageUrls, existing.imageUrls).find(
+    (url) => !isSafeHttpsUrl(url)
+  )
+  if (unsafeImageUrl) {
+    return Response.json(
+      {
+        error: `画像 URL は https:// で始まる公開 URL を指定してください: ${unsafeImageUrl.slice(0, 120)}`,
       },
       { status: 400 }
     )
