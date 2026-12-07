@@ -119,4 +119,19 @@ describe("POST /api/line/webhook の回数制限", () => {
     await POST(textEvent("090-1234-5600", "U-autobind-other"))
     expect(mocks.lineLeadFindMany).toHaveBeenCalledTimes(6)
   })
+
+  it("1 通に番号やアドレスを大量に並べても、照合するのは先頭の数件だけ", async () => {
+    const numbers = Array.from(
+      { length: 50 },
+      (_, i) => `090-5555-${String(1000 + i)}`
+    ).join(" ")
+    const emails = "a@example.com b@example.com c@example.com"
+    await POST(textEvent(`${numbers} ${emails}`, "U-autobind-bulk"))
+    expect(mocks.lineLeadFindMany).toHaveBeenCalledTimes(1)
+    const calls = mocks.lineLeadFindMany.mock.calls as unknown as [
+      { where: { OR: unknown[] } },
+    ][]
+    // 電話 2 件 × 表記 2 通り + メール 1 件
+    expect(calls[0][0].where.OR).toHaveLength(5)
+  })
 })

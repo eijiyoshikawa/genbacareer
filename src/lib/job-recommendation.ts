@@ -214,6 +214,7 @@ export function generateRecommendation(
  * salaryMin と salaryType から月額換算の最低額を返す。
  * - monthly: そのまま
  * - hourly: 8h × 20日 = 160h で換算
+ * - daily: 20日で換算
  * - annual: ÷ 12
  */
 function toMonthlyYen(
@@ -224,6 +225,8 @@ function toMonthlyYen(
   switch (salaryType) {
     case "hourly":
       return salaryMin * 160
+    case "daily":
+      return salaryMin * 20
     case "annual":
       return Math.floor(salaryMin / 12)
     case "monthly":

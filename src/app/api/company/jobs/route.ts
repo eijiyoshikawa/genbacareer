@@ -25,7 +25,7 @@ const jobSchema = z.object({
   requirements: z.string().nullable().optional(),
   salaryMin: z.number().int().min(0).max(100_000_000).nullable().optional(),
   salaryMax: z.number().int().min(0).max(100_000_000).nullable().optional(),
-  salaryType: z.enum(["monthly", "hourly", "annual"]).nullable().optional(),
+  salaryType: z.enum(["monthly", "daily", "hourly", "annual"]).nullable().optional(),
   prefecture: z.string().min(1).max(10),
   city: z.string().max(50).nullable().optional(),
   address: z.string().nullable().optional(),

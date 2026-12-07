@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db"
 import { isValidUuid } from "@/lib/uuid"
+import { CONSTRUCTION_CATEGORY_VALUES } from "@/lib/categories"
 import { notFound } from "next/navigation"
 import Link from "next/link"
 import { ArrowLeft, Building2, MessageCircle, MapPin } from "lucide-react"
@@ -38,6 +39,7 @@ export default async function ApplyPage({ params }: Props) {
       prefecture: true,
       city: true,
       status: true,
+      expiresAt: true,
       helloworkId: true,
       company: { select: { name: true } },
     },
@@ -50,6 +52,12 @@ export default async function ApplyPage({ params }: Props) {
   const ua = (await headers()).get("user-agent") ?? ""
   const isMobileGuess = /iPhone|Android|Mobile/i.test(ua)
   const configured = isLineConfigured()
+  // 掲載期限切れ (cron が閉じる前) や建設カテゴリ外の求人は、応募 API 側で
+  // 受け付けない。フォームだけ出して送信後に断られないよう、ここで止める。
+  const acceptingApplications =
+    job.status === "active" &&
+    !(job.expiresAt && job.expiresAt <= new Date()) &&
+    CONSTRUCTION_CATEGORY_VALUES.includes(job.category as never)
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-8 sm:px-6 lg:px-8">
@@ -83,7 +91,7 @@ export default async function ApplyPage({ params }: Props) {
           </p>
         </div>
 
-        {job.status !== "active" ? (
+        {!acceptingApplications ? (
           <div className="mt-6 border border-yellow-200 bg-yellow-50 p-4 text-sm text-yellow-800">
             この求人は現在募集を停止しているため、応募できません。
           </div>

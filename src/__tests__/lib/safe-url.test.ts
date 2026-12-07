@@ -42,6 +42,23 @@ describe("isSafeHttpsUrl", () => {
     expect(isSafeHttpsUrl("https://10.example.com/a.png")).toBe(false) // 先頭が 10. のホスト名は安全側で拒否
   })
 
+  it.each([
+    "https://[::ffff:127.0.0.1]/a.png",
+    "https://[::ffff:a9fe:a9fe]/a.png",
+    "https://[::127.0.0.1]/a.png",
+    "https://[64:ff9b::7f00:1]/a.png",
+    "https://localhost./a.png",
+    "https://0.0.0.1/a.png",
+    "https://100.64.0.1/a.png",
+  ])("IPv4 射影アドレスや末尾ドットなどの抜け道も通さない: %s", (url) => {
+    expect(isSafeHttpsUrl(url)).toBe(false)
+  })
+
+  it("末尾ドット付きの公開ホストや 100.64/10 の外側は通す", () => {
+    expect(isSafeHttpsUrl("https://example.com./a.png")).toBe(true)
+    expect(isSafeHttpsUrl("https://100.128.0.1/a.png")).toBe(true)
+  })
+
   it("500 文字を超える URL は通さない", () => {
     expect(isSafeHttpsUrl(`https://example.com/${"a".repeat(500)}`)).toBe(false)
   })
