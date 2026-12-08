@@ -27,8 +27,9 @@ export async function POST(
   }
 
   const { id } = await params
-  if (!id) {
-    return Response.json({ error: "Bad Request" }, { status: 400 })
+  // UUID 以外は Prisma が P2023 を投げ、その DB エラー文をそのまま 500 で返していた
+  if (!id || !/^[0-9a-f-]{36}$/i.test(id)) {
+    return Response.json({ error: "Not Found" }, { status: 404 })
   }
 
   try {
@@ -52,9 +53,11 @@ export async function POST(
     return Response.json({ ok: true, job })
   } catch (e) {
     console.error(`[admin/jobs/close] failed for ${id}:`, e)
+    const notFound =
+      typeof e === "object" && e !== null && (e as { code?: string }).code === "P2025"
     return Response.json(
-      { error: e instanceof Error ? e.message : "Update failed" },
-      { status: 500 }
+      { error: notFound ? "求人が見つかりません" : "掲載終了に失敗しました" },
+      { status: notFound ? 404 : 500 }
     )
   }
 }

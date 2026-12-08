@@ -1,4 +1,5 @@
 import { cache } from "react"
+import { formatManYen } from "@/lib/salary-format"
 import { prisma, withDbRetry } from "@/lib/db"
 import { notFound, redirect, permanentRedirect } from "next/navigation"
 import { headers } from "next/headers"
@@ -593,7 +594,7 @@ export default async function JobDetailPage({ params, searchParams }: Props) {
                         href="#spec-salary"
                         className="inline-flex items-center gap-0.5 hover:underline"
                       >
-                        {job.salaryMin
+                        {job.salaryMin || job.salaryMax
                           ? formatSalary(
                               job.salaryMin,
                               job.salaryMax,
@@ -879,7 +880,7 @@ export default async function JobDetailPage({ params, searchParams }: Props) {
         title={job.title}
         companyName={job.company?.name ?? null}
         salaryLabel={
-          job.salaryMin
+          job.salaryMin || job.salaryMax
             ? formatSalary(job.salaryMin, job.salaryMax, job.salaryType)
             : null
         }
@@ -928,10 +929,11 @@ function formatSalary(
   const useManYen = type !== "hourly" && type !== "daily"
   const fmt = (n: number) =>
     useManYen && n >= 10000
-      ? `${(n / 10000).toFixed(0)}万`
+      ? `${formatManYen(n)}万`
       : `${n.toLocaleString()}`
   if (min && max) return `${unit} ${fmt(min)}〜${fmt(max)}円`
   if (min) return `${unit} ${fmt(min)}円〜`
+  if (max) return `${unit} 〜${fmt(max)}円`
   return ""
 }
 

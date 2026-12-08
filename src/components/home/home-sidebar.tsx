@@ -1,4 +1,5 @@
 import Link from "next/link"
+import { formatManYen } from "@/lib/salary-format"
 import Image from "next/image"
 import { CaretRight } from "@phosphor-icons/react/dist/ssr"
 import { pickDefaultJobImage } from "@/lib/default-job-images"
@@ -240,7 +241,7 @@ function formatSalaryShort(
   const useManYen = type !== "hourly" && type !== "daily"
   const fmt = (n: number) =>
     useManYen && n >= 10000
-      ? `${(n / 10000).toFixed(0)}万`
+      ? `${formatManYen(n)}万`
       : `${n.toLocaleString()}`
   if (max) return `${unit} ${fmt(min)}〜${fmt(max)}円`
   return `${unit} ${fmt(min)}円〜`

@@ -104,6 +104,12 @@ function buildFuzzyWhere(input: FuzzySearchInput): {
     whereClauses.push(`AND published_at >= $${++n}`)
     params.push(input.publishedSince)
   }
+  // 給与の絞り込みは「月給 X 万円」の意味なので、年収・時給・日給の求人を
+  // 数値だけで比較しない (年収 300 万 = 3,000,000 が「月給 30 万以上」に入る)。
+  // salary_type 不明 (NULL) はハローワーク系の多くが該当するため許容する。
+  if (input.salaryMin || input.salaryMax) {
+    whereClauses.push("AND (salary_type = 'monthly' OR salary_type IS NULL)")
+  }
   if (input.salaryMin) {
     whereClauses.push(`AND salary_min >= $${++n}`)
     params.push(input.salaryMin)

@@ -239,6 +239,31 @@ export async function importLetJobs(
     parsed.jobs
   )
 
+  // 管理者が手動で掲載終了にした紹介求人を再公開しない。jobData() は status を
+  // active に固定するため、/api/admin/jobs/[id]/close で閉じた求人が毎時の
+  // 取り込みで active に戻っていた (HW 取り込みの Step 1.6 と同じく監査ログの
+  // admin_close を印にする)。
+  const inactiveIds = rows.filter((r) => r.status !== "active").map((r) => r.id)
+  const adminClosed = new Set(
+    inactiveIds.length > 0
+      ? (
+          await prisma.auditLog.findMany({
+            where: { resourceType: "job", action: "admin_close", resourceId: { in: inactiveIds } },
+            select: { resourceId: true },
+          })
+        )
+          .map((l) => l.resourceId)
+          .filter((v): v is string => !!v)
+      : []
+  )
+  if (adminClosed.size > 0) {
+    plan.update = plan.update.filter((job) => {
+      if (!adminClosed.has(job.id)) return true
+      plan.unchanged.push(job.id)
+      return false
+    })
+  }
+
   let created = 0
   let updated = 0
   let failed = 0

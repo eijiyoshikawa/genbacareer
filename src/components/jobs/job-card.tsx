@@ -1,4 +1,5 @@
 import Link from "next/link"
+import { formatManYen } from "@/lib/salary-format"
 import Image from "next/image"
 import { CaretRight, SealCheck } from "@phosphor-icons/react/dist/ssr"
 import { getCategoryLabel } from "@/lib/categories"
@@ -122,7 +123,7 @@ export function JobCard({
 
       {/* 給与・勤務地 (重要情報を 1 行で目立たせる) */}
       <div className="mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1">
-        {job.salaryMin ? (
+        {job.salaryMin || job.salaryMax ? (
           <span className="text-lg font-extrabold tracking-tight text-primary-700 sm:text-xl">
             {formatSalary(job.salaryMin, job.salaryMax, job.salaryType)}
           </span>
@@ -332,10 +333,11 @@ function formatSalary(
   const useManYen = type !== "hourly" && type !== "daily"
   const fmt = (n: number) =>
     useManYen && n >= 10000
-      ? `${(n / 10000).toFixed(0)}万`
+      ? `${formatManYen(n)}万`
       : `${n.toLocaleString()}`
   if (min && max) return `${unit} ${fmt(min)}〜${fmt(max)}円`
   if (min) return `${unit} ${fmt(min)}円〜`
+  if (max) return `${unit} 〜${fmt(max)}円`
   return ""
 }
 
