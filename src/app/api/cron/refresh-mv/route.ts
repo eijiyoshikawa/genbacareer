@@ -8,6 +8,7 @@
  * 失敗時は警告 + 200 を返す（cron が無限にリトライ走らないように）。
  */
 
+import { verifyCronRequest } from "@/lib/cron-auth"
 import { prisma } from "@/lib/db"
 
 export const dynamic = "force-dynamic"
@@ -20,11 +21,8 @@ const MATERIALIZED_VIEWS = [
 ] as const
 
 export async function GET(request: Request) {
-  const authHeader = request.headers.get("authorization")
-  const cronSecret = process.env.CRON_SECRET
-  if (cronSecret && authHeader !== `Bearer ${cronSecret}`) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 })
-  }
+  const unauthorized = verifyCronRequest(request)
+  if (unauthorized) return unauthorized
 
   const startedAt = new Date()
   const results: Record<string, string> = {}

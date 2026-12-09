@@ -20,8 +20,19 @@ export async function GET(
 
   const { id } = await params
 
-  const job = await prisma.job.findUnique({
-    where: { id },
+  // 公開 API なので掲載中 (active) の求人のみ返す。draft / closed は 404。
+  // previewToken (下書きプレビュー用の秘密トークン) や hiringFeeAmount (成果報酬単価) 等の
+  // 内部フィールドは omit で除外する。
+  const job = await prisma.job.findFirst({
+    where: { id, status: "active" },
+    omit: {
+      previewToken: true,
+      hiringFeeAmount: true,
+      rawData: true,
+      dedupeKey: true,
+      dedupedTo: true,
+      rankScore: true,
+    },
     include: {
       company: {
         select: {

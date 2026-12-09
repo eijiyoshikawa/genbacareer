@@ -59,6 +59,12 @@ export async function POST(request: Request) {
     )
   }
 
+  // ストレージ上の実ファイルはトランザクション後に削除するためパスを控えておく
+  const uploadedFiles = await prisma.uploadedFile.findMany({
+    where: { userId },
+    select: { fileUrl: true },
+  })
+
   try {
     await prisma.$transaction(async (tx) => {
       // PII を匿名化
@@ -86,22 +92,19 @@ export async function POST(request: Request) {
         },
       })
 
-      // 退会後に通知が来ても困るので関連レコードを削除
-      await Promise.all([
-        tx.savedSearch.deleteMany({ where: { userId } }).catch(() => null),
-        tx.jobFavorite.deleteMany({ where: { userId } }).catch(() => null),
-        tx.notification.deleteMany({ where: { userId } }).catch(() => null),
-        // メッセージテンプレートはユーザー固有の PII を含むため削除
-        tx.applicationMessageTemplate
-          .deleteMany({ where: { userId } })
-          .catch(() => null),
-        // CompanyFollow / Resume が存在する場合は同様に削除
-        tx.$executeRawUnsafe(
-          `DELETE FROM "company_follows" WHERE "user_id" = $1::uuid`,
-          userId
-        ).catch(() => null),
-        tx.resume.deleteMany({ where: { userId } }).catch(() => null),
-      ])
+      // 退会後に通知が来ても困るので関連レコードを削除。
+      // 対話型トランザクション内なので逐次実行し、個別に .catch() で握りつぶさない
+      // (Postgres では 1 文でも失敗するとトランザクション全体が abort され、
+      //  以降の文も失敗し COMMIT が ROLLBACK 扱いになる = 匿名化が黙って取り消される)。
+      await tx.savedSearch.deleteMany({ where: { userId } })
+      await tx.jobFavorite.deleteMany({ where: { userId } })
+      await tx.notification.deleteMany({ where: { userId } })
+      // メッセージテンプレートはユーザー固有の PII を含むため削除
+      await tx.applicationMessageTemplate.deleteMany({ where: { userId } })
+      await tx.companyFollow.deleteMany({ where: { userId } })
+      await tx.resume.deleteMany({ where: { userId } })
+      // アップロード済みの履歴書 / 職務経歴書ファイルのメタデータも削除
+      await tx.uploadedFile.deleteMany({ where: { userId } })
     })
   } catch (e) {
     console.error("[delete-account] failed:", e)
@@ -111,6 +114,27 @@ export async function POST(request: Request) {
     )
   }
 
+  // 履歴書 / 職務経歴書の実ファイルを削除 (best-effort。失敗しても退会自体は完了扱い)
+  if (uploadedFiles.length > 0) {
+    try {
+      const { deleteFile } = await import("@/lib/storage")
+      for (const f of uploadedFiles) {
+        const path = storagePathFromUrl(f.fileUrl)
+        if (path) await deleteFile(path)
+      }
+    } catch (e) {
+      console.error("[delete-account] failed to delete stored files:", e)
+    }
+  }
+
   // NextAuth セッション Cookie をクリア（クライアント側 signOut で確実に）
   return Response.json({ ok: true })
+}
+
+/** Supabase Storage の public URL から bucket 内パスを取り出す */
+function storagePathFromUrl(url: string): string | null {
+  const marker = "/storage/v1/object/public/documents/"
+  const i = url.indexOf(marker)
+  if (i === -1) return null
+  return decodeURIComponent(url.slice(i + marker.length))
 }

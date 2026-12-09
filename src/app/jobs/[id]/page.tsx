@@ -70,11 +70,15 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!isValidUuid(id)) return { title: "求人が見つかりません" }
   const job = await prisma.job.findUnique({
     where: { id },
-    select: { title: true, prefecture: true, category: true },
+    select: { title: true, prefecture: true, category: true, status: true },
   })
   if (!job) return { title: "求人が見つかりません" }
   return {
     title: job.title,
+    // 掲載中以外 (下書き / 募集終了) は検索エンジンにインデックスさせない
+    ...(job.status !== "active"
+      ? { robots: { index: false, follow: false } }
+      : {}),
     description: `${job.prefecture}の${job.title}の求人詳細。ゲンバキャリアで建設業界の最新求人をチェック。`,
     alternates: { canonical: `/jobs/${id}` },
   }
@@ -86,7 +90,7 @@ export default async function JobDetailPage({ params, searchParams }: Props) {
   // Prisma に渡す前に弾いて 404 を返す。
   if (!isValidUuid(id)) notFound()
   const sp = (await searchParams) ?? {}
-  const isPreview = sp.preview === "1"
+  const previewParam = typeof sp.preview === "string" ? sp.preview : null
   // 閲覧記録はクライアント beacon (<JobViewBeacon />) 経由で行う。
   // SSR 中に DB 書き込みを行わないことで、TTFB と将来の ISR 化を可能にする。
 
@@ -112,6 +116,8 @@ export default async function JobDetailPage({ params, searchParams }: Props) {
       tags: true,
       videoUrls: true,
       status: true,
+      companyId: true,
+      previewToken: true,
       source: true,
       helloworkId: true,
       publishedAt: true,
@@ -171,9 +177,28 @@ export default async function JobDetailPage({ params, searchParams }: Props) {
 
   if (!job) notFound()
 
+  // プレビューモードは /jobs/preview/<token> 経由で付与された token が
+  // 求人の previewToken と一致する場合のみ有効 (以前は ?preview=1 で誰でも有効化でき、
+  // 下書き閲覧・ゲスト制限回避・閲覧計測除外が可能だった)。
+  const isPreview =
+    !!previewParam && !!job.previewToken && previewParam === job.previewToken
+
+  const session = await auth().catch(() => null)
+
+  // 下書きは プレビュー / 自社メンバー / 管理者 以外には存在しない扱い (404)
+  if (job.status === "draft" && !isPreview) {
+    const viewer = session?.user as
+      | { role?: string; companyId?: string }
+      | undefined
+    const isOwner =
+      viewer?.role === "admin" ||
+      (!!viewer?.companyId && viewer.companyId === job.companyId)
+    if (!isOwner) notFound()
+  }
+  const isClosed = job.status !== "active"
+
   // 未登録ゲストは「グローバル上位 15 件（recommended sort / フィルタ無し）」の詳細のみ閲覧可。
   // 検索エンジン等のクローラは Google for Jobs SEO 維持のため除外する。
-  const session = await auth().catch(() => null)
   if (!session?.user?.id && !isPreview) {
     const hdrs = await headers()
     const ua = hdrs.get("user-agent")
@@ -341,10 +366,14 @@ export default async function JobDetailPage({ params, searchParams }: Props) {
   return (
     <div className="bg-gray-50 min-h-screen pb-24 sm:pb-28">
       <JobViewBeacon jobId={job.id} enabled={!isPreview} />
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
-      />
+      {/* 募集終了 / 下書きの求人に JobPosting を出すと Google for Jobs の
+          ガイドライン違反 (期限切れ求人の掲載) になるため掲載中のみ出力 */}
+      {!isClosed && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        />
+      )}
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumb) }}
@@ -378,6 +407,16 @@ export default async function JobDetailPage({ params, searchParams }: Props) {
               PREVIEW
             </span>
             このページは社内チェック用のプレビュー URL からアクセスされています。検索エンジンや一般公開には掲載されません（求人ステータス: {job.status}）。
+          </div>
+        </div>
+      )}
+
+      {isClosed && !isPreview && (
+        <div className="bg-gray-100 border-b border-gray-300">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-2 text-xs font-bold text-gray-700">
+            {job.status === "draft"
+              ? "この求人は下書きです（一般公開されていません）。"
+              : "この求人の募集は終了しました。"}
           </div>
         </div>
       )}

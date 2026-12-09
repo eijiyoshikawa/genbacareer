@@ -19,7 +19,11 @@ import { notifyNewLead } from "@/lib/lead-notifications"
 import { findRelatedJobs } from "@/lib/job-matching"
 import { getSessionIdIfExists } from "@/lib/session-id"
 import { extractUtmFromUrl } from "@/lib/tracking"
-import { verifyLiffAccessToken, isLiffServerConfigured } from "@/lib/liff"
+import {
+  verifyLiffAccessToken,
+  isLiffServerConfigured,
+  fetchLiffProfileUserId,
+} from "@/lib/liff"
 
 export const dynamic = "force-dynamic"
 
@@ -67,6 +71,15 @@ export async function POST(request: NextRequest) {
     if (!v.ok) {
       return Response.json(
         { error: "invalid_liff_token", reason: v.reason },
+        { status: 401 }
+      )
+    }
+    // トークン所有者と lineUserId の一致確認 (他人の LINE ID に lead を紐付けて
+    // その人へ push 通知を送らせる なりすましを防ぐ)
+    const tokenUserId = await fetchLiffProfileUserId(parsed.accessToken)
+    if (!tokenUserId || tokenUserId !== parsed.lineUserId) {
+      return Response.json(
+        { error: "invalid_liff_token", reason: "line_user_mismatch" },
         { status: 401 }
       )
     }

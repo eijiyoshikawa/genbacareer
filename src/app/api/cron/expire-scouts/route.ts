@@ -9,18 +9,15 @@
  *   declined / expired はスキップ。
  */
 
+import { verifyCronRequest } from "@/lib/cron-auth"
 import { prisma } from "@/lib/db"
 
 export const dynamic = "force-dynamic"
 export const runtime = "nodejs"
 
 export async function GET(request: Request) {
-  const authHeader = request.headers.get("authorization")
-  const cronSecret = process.env.CRON_SECRET
-
-  if (cronSecret && authHeader !== `Bearer ${cronSecret}`) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 })
-  }
+  const unauthorized = verifyCronRequest(request)
+  if (unauthorized) return unauthorized
 
   const now = new Date()
   const result = await prisma.scoutMessage.updateMany({

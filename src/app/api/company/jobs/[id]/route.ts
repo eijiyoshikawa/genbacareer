@@ -2,6 +2,9 @@ import { type NextRequest } from "next/server"
 import { z } from "zod"
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
+import { CATEGORIES } from "@/lib/categories"
+
+const VALID_CATEGORIES: readonly string[] = CATEGORIES.map((c) => c.value)
 
 const updateJobSchema = z.object({
   title: z.string().min(1).max(200).optional(),
@@ -95,6 +98,34 @@ export async function PUT(
   }
 
   const { expectedUpdatedAt, ...data } = parsed.data
+
+  // 新規投稿 (POST) と同じく 9 カテゴリ以外は受け付けない
+  if (data.category !== undefined && !VALID_CATEGORIES.includes(data.category)) {
+    return Response.json(
+      { error: `無効なカテゴリです。有効な値: ${VALID_CATEGORIES.join(", ")}` },
+      { status: 400 }
+    )
+  }
+
+  // 公開 (active) への変更は承認済み企業のみ。POST と同じ制約を PUT にも適用し、
+  // 承認待ち / 却下された企業が下書きを編集経由で公開できないようにする。
+  if (data.status === "active" && existing.status !== "active") {
+    const company = await prisma.company.findUnique({
+      where: { id: ctx.companyId },
+      select: { status: true },
+    })
+    if (company?.status !== "approved") {
+      return Response.json(
+        {
+          error:
+            company?.status === "rejected"
+              ? "本アカウントでは求人を公開できません。詳細は info@let-inc.net までお問い合わせください。"
+              : "登録は運営による承認待ちです。承認完了後に求人を公開できます。",
+        },
+        { status: 403 }
+      )
+    }
+  }
 
   // 楽観ロック: クライアントが取得した時点から変わっていなければ更新を許可
   if (expectedUpdatedAt) {

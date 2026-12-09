@@ -3,7 +3,7 @@
  *
  * 下書き状態の求人を社内チェック用に共有するためのエントリーポイント。
  * トークンを Job.previewToken と照合し、一致すれば /jobs/<id> へリダイレクト。
- * （/jobs/<id> 自身は status を問わずレンダリングする既存挙動を維持）
+ * （/jobs/<id> は ?preview=<token> が previewToken と一致した場合のみ下書きを描画）
  *
  * トークン不一致や未設定の場合は 404。
  */
@@ -34,6 +34,6 @@ export default async function JobPreviewPage({
     notFound()
   }
 
-  // 既存の求人詳細ページに転送（status を問わず描画される現行仕様を活用）
-  redirect(`/jobs/${job.id}?preview=1`)
+  // 求人詳細ページに転送。token を引き継ぎ、詳細ページ側で previewToken と照合する。
+  redirect(`/jobs/${job.id}?preview=${encodeURIComponent(token)}`)
 }

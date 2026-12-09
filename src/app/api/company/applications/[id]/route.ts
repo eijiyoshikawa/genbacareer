@@ -5,14 +5,10 @@ import { prisma } from "@/lib/db"
 import { sendApplicationStatusEmail } from "@/lib/application-notifications"
 import { notifyApplicationStatusChange } from "@/lib/notifications"
 import { syncApplicationToCalendar } from "@/lib/application-calendar-sync"
-
-const VALID_STATUS_TRANSITIONS: Record<string, string[]> = {
-  applied: ["reviewing", "rejected"],
-  reviewing: ["interview", "rejected"],
-  interview: ["offered", "rejected"],
-  offered: ["hired", "rejected"],
-  // hired と rejected は終端ステータス
-}
+import {
+  canTransitionStatus,
+  type StatusHistoryEntry,
+} from "@/lib/application-status"
 
 // 既存互換: { status } 単体更新
 const updateStatusSchema = z.object({
@@ -42,14 +38,6 @@ const updateNotesSchema = z.object({
     .max(5)
     .optional(),
 })
-
-type StatusHistoryEntry = {
-  from: string
-  to: string
-  at: string
-  by: string
-  note?: string
-}
 
 async function getCompanyCtx() {
   const session = await auth()
@@ -115,8 +103,7 @@ export async function PUT(
   const newStatus = parsed.data.status
   const currentStatus = application.status
 
-  const allowed = VALID_STATUS_TRANSITIONS[currentStatus]
-  if (!allowed || !allowed.includes(newStatus)) {
+  if (!canTransitionStatus(currentStatus, newStatus)) {
     return Response.json(
       { error: `「${currentStatus}」から「${newStatus}」への変更はできません` },
       { status: 400 }

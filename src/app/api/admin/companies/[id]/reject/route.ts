@@ -65,15 +65,23 @@ export async function POST(
 
   const reason = parsed.data.reason?.trim() || null
 
-  await prisma.company.update({
-    where: { id },
-    data: {
-      status: "rejected",
-      rejectedAt: new Date(),
-      rejectionReason: reason,
-      approvedAt: null,
-    },
-  })
+  // 却下と同時に掲載中の求人を非公開にする (承認済み → 却下 の場合に
+  // 求人が公開され続けるのを防ぐ)
+  await prisma.$transaction([
+    prisma.company.update({
+      where: { id },
+      data: {
+        status: "rejected",
+        rejectedAt: new Date(),
+        rejectionReason: reason,
+        approvedAt: null,
+      },
+    }),
+    prisma.job.updateMany({
+      where: { companyId: id, status: "active" },
+      data: { status: "closed" },
+    }),
+  ])
 
   const actor = await buildActorFromSession()
   void logAudit({

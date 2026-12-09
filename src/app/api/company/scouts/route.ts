@@ -125,10 +125,34 @@ export async function POST(request: NextRequest) {
       status: true,
       jobSearchStatus: true,
       notificationPrefs: true,
+      profilePublic: true,
+      blockedCompanyIds: true,
     },
   })
   if (!user) {
     return NextResponse.json({ error: "求職者が見つかりません" }, { status: 404 })
+  }
+
+  // 求職者が自社をブロックしている場合は送信不可。
+  // また userId を直接指定して非公開プロフィールの求職者へ送れないよう、
+  // 「プロフィール公開」または「自社求人に気になる登録済み」の求職者に限定する。
+  if (user.blockedCompanyIds.includes(auth.companyId)) {
+    return NextResponse.json(
+      { error: "この求職者にはスカウトを送信できません" },
+      { status: 403 },
+    )
+  }
+  if (!user.profilePublic) {
+    const interest = await prisma.jobInterest.findFirst({
+      where: { userId, job: { companyId: auth.companyId } },
+      select: { userId: true },
+    })
+    if (!interest) {
+      return NextResponse.json(
+        { error: "この求職者にはスカウトを送信できません" },
+        { status: 403 },
+      )
+    }
   }
 
   if (!canSendScout({ job, user })) {

@@ -41,6 +41,7 @@ export function ApplicationsBulkTable({
   const [bulkStatus, setBulkStatus] = useState<string>("reviewing")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
 
   const allChecked =
     applications.length > 0 &&
@@ -70,6 +71,7 @@ export function ApplicationsBulkTable({
 
     setBusy(true)
     setError(null)
+    setNotice(null)
     try {
       const res = await fetch("/api/company/applications/bulk", {
         method: "POST",
@@ -82,6 +84,15 @@ export function ApplicationsBulkTable({
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
         throw new Error(data.error ?? `HTTP ${res.status}`)
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        updated?: number
+        skipped?: number
+      }
+      if (data.skipped && data.skipped > 0) {
+        setNotice(
+          `${data.updated ?? 0} 件を変更しました。${data.skipped} 件は現在のステータスから「${label}」へ変更できないためスキップしました。`
+        )
       }
       setSelectedIds(new Set())
       router.refresh()
@@ -130,6 +141,11 @@ export function ApplicationsBulkTable({
           </button>
           {error && <span className="text-xs text-red-600">{error}</span>}
         </div>
+      )}
+      {notice && (
+        <p className="mb-2 border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          {notice}
+        </p>
       )}
 
       <div className="overflow-hidden border bg-white shadow-sm">

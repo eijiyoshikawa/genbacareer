@@ -52,3 +52,28 @@ export async function verifyLiffAccessToken(token: string): Promise<LiffVerifyRe
     return { ok: false, reason: e instanceof Error ? e.message : "unknown" }
   }
 }
+
+const PROFILE_URL = "https://api.line.me/v2/profile"
+
+/**
+ * accessToken の持ち主の LINE userId を取得する。
+ * verify API は client_id しか返さないため、リクエストボディの lineUserId が
+ * トークン所有者本人のものかを確認するにはこちらで照合する必要がある。
+ */
+export async function fetchLiffProfileUserId(
+  token: string
+): Promise<string | null> {
+  if (!token) return null
+  try {
+    const res = await fetch(PROFILE_URL, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    })
+    if (!res.ok) return null
+    const json = (await res.json()) as { userId?: string }
+    return typeof json.userId === "string" ? json.userId : null
+  } catch {
+    return null
+  }
+}

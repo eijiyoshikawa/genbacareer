@@ -26,6 +26,8 @@ export async function GET(request: NextRequest) {
 
   const where = {
     profilePublic: true,
+    // 自社をブロックしている求職者は候補者検索に出さない
+    NOT: { blockedCompanyIds: { has: companyId } },
     ...(prefecture ? { prefecture } : {}),
     ...(category ? { desiredCategories: { has: category } } : {}),
   }
