@@ -159,9 +159,34 @@ const DETAIL_TO_CATEGORY: Record<string, ConstructionCategoryValue> = {
   "技術士(建設部門)": "survey",
 }
 
+// ------------------------------------------------------------------ 美容・理容の求人を除く (2026-12-09 代表依頼)
+
+/** 美容・理容の仕事そのものを表す言葉。どこに書かれていても建設の求人ではない */
+const BEAUTY_ROLE =
+  /美容師|理容師|理美容師|(?<!インテリア)スタイリスト|ネイリスト|エステティシャン|アイリスト|ヘアメイク|美容部員|カット・カラー|カットやカラー|カラーリスト/
+/** 美容・理容の店や業種。「美容室の内装工事」のような建設の仕事でも出てくるので、工事の言葉が無いときだけ除く */
+const BEAUTY_PLACE =
+  /美容室|美容院|ヘアサロン|美容サロン|理容室|理容店|理髪|床屋|ネイルサロン|エステサロン|まつげ|まつ毛|美容業|理美容/
+/** 工事・現場の仕事であることを表す言葉 */
+const CONSTRUCTION_WORK = /工事|施工|内装|大工|職人|現場|設計|設備|改装|改修|リフォーム|解体|塗装|電気工|配管/
+
+/**
+ * 美容室・理容室などの求人か。人事システムには建設以外の求人も入るため、職種の登録にかかわらず取り込まない
+ * (職種の登録の誤りに備えて、タイトル・職種・仕事内容の言葉で見る)。
+ * 「美容室の内装工事」のような、美容室が工事の現場・お客様になっているだけの建設の求人は除かない。
+ */
+export function isBeautyJob(job: { jobCategoryDetail: string | null; title: string; description: string | null }): boolean {
+  const head = [job.title, job.jobCategoryDetail].filter(Boolean).join(" ")
+  const all = [head, job.description].filter(Boolean).join(" ")
+  if (BEAUTY_ROLE.test(all)) return true
+  if (BEAUTY_PLACE.test(head)) return !CONSTRUCTION_WORK.test(head)
+  return false
+}
+
 /**
  * 人事システムの職種 (大分類・詳細) を、ゲンバキャリアの建設 8 職種のどれかにする。
  * 営業・事務・その他は、求人のタイトルと仕事内容から推定し、建設の職種に当たらなければ null (取り込まない)。
+ * 美容・理容の求人は、職種の登録にかかわらず null (取り込まない)。
  */
 export function mapLetCategory(job: {
   jobCategoryMajor: string | null
@@ -169,6 +194,7 @@ export function mapLetCategory(job: {
   title: string
   description: string | null
 }): ConstructionCategoryValue | null {
+  if (isBeautyJob(job)) return null
   const byDetail = job.jobCategoryDetail ? DETAIL_TO_CATEGORY[job.jobCategoryDetail] : undefined
   if (byDetail) return byDetail
   const byMajor = job.jobCategoryMajor ? MAJOR_TO_CATEGORY[job.jobCategoryMajor] : undefined
