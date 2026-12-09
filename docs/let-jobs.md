@@ -47,6 +47,28 @@ jobs テーブル（掲載元 = 固定 ID の企業、source='direct'、displayP
 - ゲンバキャリアの管理画面で紹介求人を閉じても、人事システムで公開中のままなら次の取り込みで再び公開される
 - 人事システムに接続できないとき・応答の形がおかしいときは、何も変えない（掲載中の求人を誤って閉じない）
 
+## 取り込みが止まったときのお知らせ
+
+取り込み（`/api/cron/let-jobs-import`）がうまくいかない状態が続くと、メール（と、設定していれば Slack）で知らせる。
+処理は `src/lib/let-jobs/alert.ts`。
+
+- **失敗の扱い**: 取り込みがエラーで止まった／保存できなかった求人がある（`failed > 0`）／人事システムから求人が 1 件も届かない（`fetched = 0`）。
+  `JINJI_PUBLIC_JOBS_KEY` が未設定のあいだは何もしない
+- **3 回続けて失敗したら**知らせる（1 回だけの失敗では知らせない。取り込みは 1 時間に 1 回なので、おおむね 2〜3 時間止まったら届く）
+- 失敗が続いている間のお知らせは **24 時間に 1 回まで**
+- お知らせのあとに取り込みが成功したら、「元に戻りました」を 1 回だけ知らせる
+- 文面の例:「ゲンバキャリアの紹介求人の取り込みが3回続けて失敗しています（理由: 人事システムから求人を取得できませんでした (HTTP 401)）。人事システム側の公開設定や鍵を確認してください。」
+  鍵・Webhook の URL・応募者の情報は入れない。理由はエラーの生の文ではなく、決まった日本語に置き換える
+- 送信は `DRY_RUN` / `KILL_SWITCH` に従う（`src/lib/external-send.ts`）。`KILL_SWITCH=1` なら何も送らない、`DRY_RUN=1` なら送らずにログ（`[let-jobs-alert]`）に残すだけ。
+  どちらの場合も回数・時刻の記録は通常どおり進む
+- 状態は既存の `crawler_sync_checkpoints` テーブルの 1 行（`source = 'let-jobs'`）に持つ。**テーブル・列の追加は無い（`prisma db push` は不要）**
+  - `last_synced_at` = 最後に取り込みが成功した時刻（一度も成功していなければ 1970-01-01）
+  - `last_cursor` = 続けて失敗した回数・お知らせ中かどうか・最後に知らせた時刻（JSON）
+  - `total_*` = 累計（取込 = 新しく作った件数、更新、skip = 取り込まなかった件数、err = 失敗した回数）
+  - 管理画面の「クローラ同期 / 重複マージ」（`/admin/crawler-sync`）で見られる
+- DB そのものに届かないときは状態を記録できないため、お知らせも出ない（Vercel のログと、経営ダッシュボードの「最後の取り込み成功」で気づく）
+- 経営ダッシュボード（`GET /api/exec-summary`）にも、最後に取り込みが成功した時刻と、失敗が続いているときの注意が出る
+
 ## 取り込まれない求人
 
 取り込みの結果（Vercel のログ `[cron/let-jobs-import]`）に件数が出る。
@@ -81,10 +103,14 @@ jobs テーブル（掲載元 = 固定 ID の企業、source='direct'、displayP
 | `PUBLIC_JOBS_KEY` | 人事システム（Vercel） | 共有鍵（長い乱数）。未設定のあいだは求人を渡さない |
 | `JINJI_PUBLIC_JOBS_KEY` | ゲンバキャリア（Vercel） | 上と**同じ値**。未設定のあいだは取り込みは何もしない |
 | `JINJI_PUBLIC_JOBS_URL` | ゲンバキャリア（任意） | 取得先。省略時は `https://jinji.let-inc.net/api/public-jobs` |
+| `LET_JOBS_ALERT_EMAILS` | ゲンバキャリア（任意） | 取り込みが止まったときのお知らせの宛先（カンマ区切り）。未設定なら `ADMIN_EMAIL` に送る |
+| `LET_JOBS_ALERT_SLACK_WEBHOOK` | ゲンバキャリア（任意） | 同じお知らせを Slack にも送るときの Incoming Webhook URL |
+| `DRY_RUN` / `KILL_SWITCH` | ゲンバキャリア（任意） | `1` でお知らせを送らない（`DRY_RUN` はログにだけ残す、`KILL_SWITCH` は何もしない） |
 
 2 つの鍵を設定したあと、それぞれ Vercel の画面から Redeploy する（設定の反映のため。コミットは要らない）。
 
 ## テスト
 
 `src/__tests__/lib/let-jobs.test.ts`（項目の写し方・取り込みの判定・失敗時に閉じないこと）、
+`let-jobs-alert.test.ts`（3 回続けたら知らせる・24 時間に 1 回・元に戻ったお知らせ・DRY_RUN / KILL_SWITCH）、
 `job-display-priority.test.ts`（最上位の段）、`job-diversify.test.ts`、`lead-notifications.test.ts`。

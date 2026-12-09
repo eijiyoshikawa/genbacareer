@@ -143,8 +143,12 @@ export function middleware(request: NextRequest) {
   // /api/cron/* と /api/webhooks/* は Vercel Cron / 外部 Webhook が deployment URL
   // を直接叩く。canonical へ 301 すると Authorization ヘッダが落ちて認証失敗するため
   // ホスト書き換えからは除外する（後段の noindex は引き続き付与）。
+  // /api/exec-summary は経営ダッシュボード (slack_let) がサーバーから共有鍵ヘッダー付きで叩く集計口。
+  const isExecSummary = pathname === "/api/exec-summary"
   const isInfraEndpoint =
-    pathname.startsWith("/api/cron") || pathname.startsWith("/api/webhooks")
+    pathname.startsWith("/api/cron") ||
+    pathname.startsWith("/api/webhooks") ||
+    isExecSummary
   // 本番の正規ホストは www.genbacareer.jp に集約する。
   //   - *.vercel.app（ブランチ/プレビュー以外で本番到達したもの）→ www
   //   - apex genbacareer.jp → www（www/非www の重複・redirect_uri 不一致を解消）
@@ -174,7 +178,9 @@ export function middleware(request: NextRequest) {
     pathname.startsWith("/api/webhooks") ||
     pathname.startsWith("/api/cron") ||
     pathname.startsWith("/api/health") ||
-    pathname.startsWith("/api/auth")
+    pathname.startsWith("/api/auth") ||
+    // 共有鍵 (x-exec-summary-key) で守られた集計口。Node の fetch の UA で弾かない
+    isExecSummary
   // 求人アグリゲータ / RSS リーダーは Java・python・okhttp 等の UA で取得する。
   // 公開前提の XML フィードを 403 にすると外部配信が止まるため UA 判定からは除外する。
   // ただしレート制限は掛ける: 最大 5,000 件を本文ごと読む一番重い経路で、
