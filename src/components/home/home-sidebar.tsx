@@ -1,11 +1,14 @@
 import Link from "next/link"
 import Image from "next/image"
 import { CaretRight } from "@phosphor-icons/react/dist/ssr"
-import { pickDefaultJobImage } from "@/lib/default-job-images"
+import { assignDefaultJobImages } from "@/lib/default-job-images"
+import { JobImageNotice } from "@/components/jobs/job-image-notice"
 
 type SidebarJob = {
   id: string
   title: string
+  /** 職種。写真の無い求人に、職種に合うイメージ写真を出すために使う */
+  category?: string
   prefecture: string
   city: string | null
   salaryMin: number | null
@@ -45,6 +48,11 @@ export function HomeSidebar({
   interviewArticles: SidebarArticle[]
   announcements: Announcement[]
 }) {
+  const shownJobs = featuredJobs.slice(0, 7)
+  // 写真の無い求人に出すイメージ写真。この一覧の中で同じ写真が重ならないよう割り当てる
+  const defaultImages = assignDefaultJobImages(
+    shownJobs.filter((j) => !j.imageUrls?.[0])
+  )
   return (
     <aside className="space-y-6">
       {/* === 注目求人 ミニリスト === */}
@@ -62,8 +70,9 @@ export function HomeSidebar({
             </Link>
           </div>
           <ul className="space-y-2">
-            {featuredJobs.slice(0, 7).map((j, idx) => {
-              const thumb = j.imageUrls?.[0] ?? pickDefaultJobImage(j.id)
+            {shownJobs.map((j, idx) => {
+              const ownPhoto = j.imageUrls?.[0]
+              const thumb = ownPhoto ?? defaultImages.get(j.id)
               return (
                 // スマホ(メイン下に積まれる表示)は3件まで。lg以上のサイドバーでは7件
                 <li key={j.id} className={idx >= 3 ? "hidden lg:block" : undefined}>
@@ -84,6 +93,9 @@ export function HomeSidebar({
                             !thumb.includes("supabase.co")
                           }
                         />
+                        {!ownPhoto && (
+                          <JobImageNotice className="bottom-1 right-1" />
+                        )}
                       </div>
                     )}
                     <div className="p-3">

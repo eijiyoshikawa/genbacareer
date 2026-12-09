@@ -344,9 +344,9 @@ export default async function JobDetailPage({ params, searchParams }: Props) {
       ? job.imageUrls
       : job.company?.photos ?? []
 
-  // メイン写真が無い求人は、指定の 15 枚から求人 ID をシードに決定的に 1 枚選ぶ
+  // メイン写真が無い求人は、職種に合うイメージ写真から求人 ID をシードに決定的に 1 枚選ぶ
   // (写真ギャラリーには使わず、ヒーローの見栄え用フォールバックとしてのみ使用)
-  const heroPhoto = photos[0] ?? pickDefaultJobImage(job.id)
+  const heroPhoto = photos[0] ?? pickDefaultJobImage(job.id, job.category)
 
   const mapAddress = buildMapAddress(job.address, job.prefecture, job.city)
   // 紹介求人 (LET の人材紹介が扱う求人): ラベルと注記を出し分ける
@@ -511,7 +511,11 @@ export default async function JobDetailPage({ params, searchParams }: Props) {
           <div className="flex-1 min-w-0 space-y-6">
             {/* Hero + title block */}
             <section id="features" className="space-y-4">
-              <HeroBanner category={job.category} photo={heroPhoto} />
+              <HeroBanner
+                category={job.category}
+                photo={heroPhoto}
+                isPlaceholder={!photos[0]}
+              />
 
               <div className="space-y-3">
                 {/* Source + Category badges */}

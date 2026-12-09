@@ -10,6 +10,7 @@ import { TagChip } from "./tag-chip"
 import { FavoriteButton } from "./favorite-button"
 import { CompareAddButton } from "./compare-add-button"
 import { JobCardActions } from "./job-card-actions"
+import { JobImageNotice } from "./job-image-notice"
 
 type JobCardProps = {
   id: string
@@ -65,11 +66,17 @@ export function JobCard({
   isFavorite = false,
   loggedIn = false,
   variant = "row",
+  defaultImage,
 }: {
   job: JobCardProps
   isFavorite?: boolean
   loggedIn?: boolean
   variant?: "row" | "grid"
+  /**
+   * 写真の無い求人に出すイメージ写真。一覧の側で、同じ画面に同じ写真が重ならないよう
+   * 割り当てた 1 枚を渡す（assignDefaultJobImages）。省略時は求人 ID と職種から選ぶ。
+   */
+  defaultImage?: string | null
 }) {
   const tagsToShow = job.tags.slice(0, 6)
   const hasConstructionPermit = computeHasConstructionPermit(
@@ -187,8 +194,11 @@ export function JobCard({
   )
 
   if (variant === "grid") {
-    // メイン写真があればそれを、無ければ求人 ID から既定画像を決定的に選ぶ
-    const eyecatch = job.imageUrls?.[0] ?? pickDefaultJobImage(job.id)
+    // メイン写真があればそれを、無ければ職種に合うイメージ写真を使う
+    const ownPhoto = job.imageUrls?.[0]
+    const eyecatch =
+      ownPhoto ?? defaultImage ?? pickDefaultJobImage(job.id, job.category)
+    const isPlaceholder = !ownPhoto && !!eyecatch
     return (
       <Link
         href={`/jobs/${job.id}`}
@@ -214,6 +224,7 @@ export function JobCard({
             </div>
           )}
           <div className="absolute inset-x-0 bottom-0 h-1 bg-brand-yellow-500" />
+          {isPlaceholder && <JobImageNotice />}
           {job.source === "direct" && (
             <span className="absolute left-2 top-2 bg-primary-600 px-2 py-0.5 text-[10px] font-bold text-white shadow-sm">
               {jobSourceLabel(job)}

@@ -1,5 +1,6 @@
 import Image from "next/image"
 import { getCategoryLabel } from "@/lib/categories"
+import { JobImageNotice } from "./job-image-notice"
 
 /**
  * 求人詳細ページの上部に置く帯状のビジュアル。
@@ -9,14 +10,18 @@ import { getCategoryLabel } from "@/lib/categories"
  * は ネイビー (#14181b) ×イエロー (#f5b400) のソリッドな配色で表現する。
  *
  * - 写真がある求人: 写真を主役にし、下部に黄色アクセント
+ *   （求人の写真ではなくイメージ写真のときは isPlaceholder で「写真はイメージです」を出す）
  * - 写真がない求人 (HW など): ネイビー帯 + 上下黄色ストライプ + カテゴリラベル
  */
 export function HeroBanner({
   category,
   photo,
+  isPlaceholder = false,
 }: {
   category: string
   photo?: string | null
+  /** photo が求人・会社の写真ではなく、既定のイメージ写真のとき true */
+  isPlaceholder?: boolean
 }) {
   const label = getCategoryLabel(category)
 
@@ -33,6 +38,7 @@ export function HeroBanner({
         />
         <div className="absolute inset-x-0 top-0 h-1 bg-brand-yellow-500" />
         <div className="absolute inset-x-0 bottom-0 h-1 bg-brand-yellow-500" />
+        {isPlaceholder && <JobImageNotice />}
       </div>
     )
   }
