@@ -132,6 +132,27 @@ describe("紹介求人: 人事システムの求人を写す", () => {
     expect(skipped).toEqual({ ok: false, letJobId: LET_ID, reason: "not_construction" })
   })
 
+  it("美容室・理容室の求人は、職種の登録や仕事内容の言葉にかかわらず取り込まない（2026-12-09 代表依頼）", () => {
+    const c = (major: string | null, detail: string | null, title: string, description: string | null = null) =>
+      mapLetCategory({ jobCategoryMajor: major, jobCategoryDetail: detail, title, description })
+    // タイトル・職種に美容・理容の言葉がある
+    expect(c("その他", "その他", "美容師（スタイリスト）")).toBeNull()
+    expect(c("その他", "その他", "ヘアサロンのアシスタント", "カット・カラーの補助、店内の清掃と内装の手入れ")).toBeNull()
+    expect(c("技能工・職人", null, "理容師", "理容室での調髪")).toBeNull()
+    expect(c("営業", null, "美容室の店長候補", "店舗の内装リニューアルにも関わります")).toBeNull()
+    // 職種の登録が建設でも、仕事が美容・理容なら載せない（登録の誤りに備える）
+    expect(c("技能工・職人", "塗装", "ネイリスト", "ジェルネイルの施術")).toBeNull()
+    expect(c("施工管理", null, "スタッフ募集", "美容室でお客様のカット・カラーを担当する美容師の募集です")).toBeNull()
+    // 美容室の「工事」は建設の求人なので載せる
+    expect(c("施工管理", "建築施工管理", "店舗内装の施工管理", "美容室・飲食店の内装工事の現場管理")).toBe("management")
+    expect(c("技能工・職人", "大工", "内装大工（美容室・店舗）")).toBe("construction")
+    expect(c("その他", "その他", "美容室の内装工事スタッフ", "美容室や店舗の内装工事を担当します")).toBe("interior")
+    expect(c("設計", "意匠設計", "インテリアスタイリスト（内装設計）")).toBe("survey")
+
+    const skipped = mapLetJob(parse({ jobCategoryMajor: "その他", jobCategoryDetail: "その他", title: "美容師", description: "美容室での施術", sellingPoints: null }))
+    expect(skipped).toEqual({ ok: false, letJobId: LET_ID, reason: "not_construction" })
+  })
+
   it("都道府県が空・47 都道府県以外の求人は取り込まない", () => {
     expect(mapLetJob(parse({ prefecture: null }))).toMatchObject({ ok: false, reason: "no_prefecture" })
     expect(mapLetJob(parse({ prefecture: "関西" }))).toMatchObject({ ok: false, reason: "no_prefecture" })
