@@ -24,6 +24,7 @@ import { sendApplicationStatusEmail } from "@/lib/application-notifications"
 import { notifyApplicationStatusChange } from "@/lib/notifications"
 import { parsePrefs } from "@/lib/notification-prefs"
 import { VALID_STATUS_TRANSITIONS, buildOfferSalarySnapshotData } from "@/lib/application-status"
+import { syncApplicationToCalendar } from "@/lib/application-calendar-sync"
 
 const ALLOWED_STATUSES = [
   "applied",
@@ -91,6 +92,7 @@ export async function POST(request: Request) {
       status: true,
       statusHistory: true,
       hiredAt: true,
+      googleCalendarEventId: true,
       user: { select: { email: true, name: true, status: true, notificationPrefs: true } },
       job: { select: { title: true } },
       company: { select: { name: true } },
@@ -107,6 +109,8 @@ export async function POST(request: Request) {
     jobTitle: string
     companyName: string
   }> = []
+  // 不採用にした応募のうち、カレンダーに面接予定があるもの (取り消す)
+  const toUnschedule: string[] = []
 
   for (const application of applications) {
     const allowed = VALID_STATUS_TRANSITIONS[application.status]
@@ -145,6 +149,9 @@ export async function POST(request: Request) {
       continue
     }
     updated++
+    if (newStatus === "rejected" && application.googleCalendarEventId) {
+      toUnschedule.push(application.id)
+    }
 
     // 単体更新と同じく求職者へ通知する (一括変更だけ無通知だと、不採用・選考進行が
     // 本人に伝わらない)。退会・凍結済みには送らない。
@@ -212,6 +219,17 @@ export async function POST(request: Request) {
               : []),
           ])
         )
+      }
+    })
+  }
+
+  // 不採用にした応募の面接予定を取り消す (単体更新と同じ。求職者に招待を残さない)
+  if (toUnschedule.length > 0) {
+    after(async () => {
+      for (const id of toUnschedule) {
+        await syncApplicationToCalendar(id).catch((e) => {
+          console.warn(`[calendar-sync] failed: ${e instanceof Error ? e.message : e}`)
+        })
       }
     })
   }

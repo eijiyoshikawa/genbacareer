@@ -29,6 +29,7 @@ import { sendScoutEmail } from "@/lib/email"
 import { parsePrefs } from "@/lib/notification-prefs"
 import { canSendScoutByPlan, isPlanActive } from "@/lib/plans"
 import { isScoutEnabled } from "@/lib/feature-flags"
+import { getSuspendedCompanyError } from "@/lib/company-auth"
 
 export const dynamic = "force-dynamic"
 export const runtime = "nodejs"
@@ -48,11 +49,24 @@ async function requireCompanyUser() {
   return { userId: u.id ?? null, companyId: u.companyId }
 }
 
+/**
+ * 利用停止 (rejected) の企業は 403。応募者一覧などと同じく、停止後も残っている
+ * セッションから求職者の氏名・ID (送信履歴) を取得したり送信したりさせない。
+ */
+async function suspendedResponse(companyId: string) {
+  const suspended = await getSuspendedCompanyError(companyId)
+  return suspended
+    ? NextResponse.json({ error: suspended }, { status: 403 })
+    : null
+}
+
 export async function POST(request: NextRequest) {
   const auth = await requireCompanyUser()
   if (!auth) {
     return NextResponse.json({ error: "認証が必要です" }, { status: 401 })
   }
+  const suspended = await suspendedResponse(auth.companyId)
+  if (suspended) return suspended
 
   // スカウト機能は求職者 1 万人突破まで未解放
   if (!(await isScoutEnabled())) {
@@ -91,6 +105,7 @@ export async function POST(request: NextRequest) {
     select: {
       id: true,
       status: true,
+      expiresAt: true,
       title: true,
       companyId: true,
       company: {
@@ -100,6 +115,14 @@ export async function POST(request: NextRequest) {
   })
   if (!job || job.companyId !== auth.companyId) {
     return NextResponse.json({ error: "求人が見つかりません" }, { status: 404 })
+  }
+  // 掲載期限を過ぎた求人 (日次 cron が閉じる前) へのスカウトは、受け取った求職者が
+  // 応募しようとしても「受付終了」で弾かれるため送らせない
+  if (job.expiresAt && job.expiresAt.getTime() <= Date.now()) {
+    return NextResponse.json(
+      { error: "この求人は掲載期限を過ぎているためスカウトを送信できません" },
+      { status: 400 },
+    )
   }
 
   // プラン適格性チェック (C2-C8 連動)
@@ -162,6 +185,19 @@ export async function POST(request: NextRequest) {
   // 事前チェック: 同一 (company, job, user) にアクティブなスカウトが既にないか
   // (最終的な排他性は DB の partial unique index が保証するが、通常経路では
   // ここで早期に 409 を返しユーザーへ分かりやすいエラーを出す)
+  // 有効期限切れだが日次 cron がまだ expired にしていないスカウトを先に締める。
+  // 求職者側ではすでに期限切れ扱いなのに、最大 1 日「送信済み」で 409 になり
+  // 再送できなかった (DB の partial unique index も status で判定するため必要)。
+  await prisma.scoutMessage.updateMany({
+    where: {
+      companyId: auth.companyId,
+      jobId,
+      userId,
+      status: { in: ["sent", "read"] },
+      expiresAt: { lte: new Date() },
+    },
+    data: { status: "expired" },
+  })
   const existingActive = await prisma.scoutMessage.findFirst({
     where: {
       companyId: auth.companyId,
@@ -258,6 +294,8 @@ export async function GET() {
   if (!auth) {
     return NextResponse.json({ error: "認証が必要です" }, { status: 401 })
   }
+  const suspended = await suspendedResponse(auth.companyId)
+  if (suspended) return suspended
 
   const scouts = await prisma.scoutMessage.findMany({
     where: { companyId: auth.companyId },

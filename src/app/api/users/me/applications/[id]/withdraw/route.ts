@@ -13,8 +13,10 @@
  *   - 企業側通知（既存の通知レイヤがあれば連動。なくても DB のみで OK）
  */
 
+import { after } from "next/server"
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
+import { syncApplicationToCalendar } from "@/lib/application-calendar-sync"
 
 export const dynamic = "force-dynamic"
 export const runtime = "nodejs"
@@ -45,6 +47,7 @@ export async function POST(
         status: true,
         createdAt: true,
         statusHistory: true,
+        googleCalendarEventId: true,
       },
     })
     .catch(() => null)
@@ -99,6 +102,15 @@ export async function POST(
         error: "選考状況が更新されたため取り消しできませんでした。画面を再読み込みしてご確認ください。",
       },
       { status: 409 }
+    )
+  }
+
+  // 企業が面接予定をカレンダーに入れていたら取り消す (辞退後も招待が残らないように)
+  if (app.googleCalendarEventId) {
+    after(() =>
+      syncApplicationToCalendar(id).catch((e) => {
+        console.warn(`[calendar-sync] failed: ${e instanceof Error ? e.message : e}`)
+      })
     )
   }
 

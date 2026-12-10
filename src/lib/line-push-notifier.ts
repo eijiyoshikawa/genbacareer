@@ -18,10 +18,17 @@ import {
 
 const SITE_URL = process.env.NEXT_PUBLIC_BASE_URL ?? "https://www.genbacareer.jp"
 
+/**
+ * 送り先の lineUserId。DB エラーは握りつぶさず throw する。
+ * 以前は DB エラーを null (=送り先なし) にしていたため、接続枯渇の最中に動いた
+ * LINE ダイジェストが「恒常的に送り先なし」と判断して未送信の通知を送信済みに
+ * 記録し、その通知は二度と配信されなかった。
+ */
 async function findLineUserId(userId: string): Promise<string | null> {
-  const user = await prisma.user
-    .findUnique({ where: { id: userId }, select: { lineUserId: true } })
-    .catch(() => null)
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { lineUserId: true },
+  })
   if (!user) return null
 
   // 送信先は本人が LINE ログイン / LINE 連携で確認済みの User.lineUserId のみ。
@@ -73,7 +80,16 @@ export async function pushUserNotification(input: {
 }): Promise<PushResult> {
   if (!isMessagingConfigured()) return "no_recipient"
 
-  const lineUserId = await findLineUserId(input.userId)
+  let lineUserId: string | null
+  try {
+    lineUserId = await findLineUserId(input.userId)
+  } catch (e) {
+    // 一時的な DB 障害は「送り先なし」(恒常) ではなく「失敗」(再送対象) として返す
+    console.warn(
+      `[line-push] recipient lookup failed: ${e instanceof Error ? e.message : e}`
+    )
+    return "failed"
+  }
   if (!lineUserId) return "no_recipient"
 
   const kind = mapKind(input.kind)
