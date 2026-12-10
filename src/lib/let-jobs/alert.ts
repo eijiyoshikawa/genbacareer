@@ -76,6 +76,21 @@ export function classifyLetImport(run: LetImportRun): LetImportOutcome | null {
   if (stats.fetched === 0) {
     return { ok: false, reason: "人事システムから公開中の求人が 1 件も届きませんでした" }
   }
+  // 読めない行があると掲載終了の反映を止めている (import.ts の listIncomplete)。
+  // そのまま成功扱いにすると、人事システムで終了した求人が掲載され続けても誰も気づかない
+  if (stats.invalid > 0) {
+    return {
+      ok: false,
+      reason: `人事システムの求人 ${stats.invalid} 件を読み取れませんでした（掲載終了の反映を止めています）`,
+    }
+  }
+  const skippedTotal = Object.values(stats.skipped).reduce((s, n) => s + n, 0)
+  if (skippedTotal >= stats.fetched) {
+    return {
+      ok: false,
+      reason: `人事システムの求人 ${stats.fetched} 件がすべて掲載対象外になりました（項目の表記が変わった可能性があります）`,
+    }
+  }
   return { ok: true }
 }
 

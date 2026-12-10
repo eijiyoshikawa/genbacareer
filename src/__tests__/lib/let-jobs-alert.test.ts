@@ -61,6 +61,12 @@ describe("classifyLetImport", () => {
       reason: "求人 2 件をゲンバキャリアに保存できませんでした",
     })
     expect(classifyLetImport({ stats: stats({ fetched: 0 }) })?.ok).toBe(false)
+    // 読めない行があると掲載終了を止めているので、失敗として数える
+    expect(classifyLetImport({ stats: stats({ invalid: 1 }) })?.ok).toBe(false)
+    // 届いた行がすべて掲載対象外 (表記の変更など) も失敗として数える
+    expect(
+      classifyLetImport({ stats: stats({ fetched: 2, skipped: { no_title: 0, no_prefecture: 2, not_construction: 0 } }) })?.ok
+    ).toBe(false)
     expect(classifyLetImport({ stats: stats() })).toEqual({ ok: true })
   })
 })

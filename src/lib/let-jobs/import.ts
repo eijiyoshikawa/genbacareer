@@ -134,9 +134,25 @@ function hashOf(rawData: unknown): string | null {
   return null
 }
 
-/** 掲載元の企業を用意する。無ければ作り、あれば名前・掲載元・承認状態だけをそろえる (ロゴや紹介文の手直しは残す) */
-async function ensureAgencyCompany(prisma: PrismaClient, now: Date): Promise<void> {
-  await prisma.company.upsert({
+/**
+ * 掲載元の企業を用意する。無ければ作り、あれば名前・掲載元だけをそろえる (ロゴや紹介文の手直しは残す)。
+ * 承認待ち (pending) のときだけ承認済みにする。管理者が却下 (rejected) した掲載元は承認に戻さない
+ * (以前は毎時 approved に戻し、却下で閉じた紹介求人も次の取り込みで再公開していた)。
+ * 戻り値はそろえたあとの承認状態。
+ */
+async function ensureAgencyCompany(prisma: PrismaClient, now: Date): Promise<string> {
+  const existing = await prisma.company.findUnique({
+    where: { id: LET_AGENCY_COMPANY_ID },
+    select: { status: true },
+  })
+  if (existing && existing.status !== "pending" && existing.status !== "approved") {
+    await prisma.company.update({
+      where: { id: LET_AGENCY_COMPANY_ID },
+      data: { name: LET_AGENCY_COMPANY_NAME, source: "direct" },
+    })
+    return existing.status
+  }
+  const company = await prisma.company.upsert({
     where: { id: LET_AGENCY_COMPANY_ID },
     create: {
       id: LET_AGENCY_COMPANY_ID,
@@ -151,7 +167,9 @@ async function ensureAgencyCompany(prisma: PrismaClient, now: Date): Promise<voi
       ...LET_AGENCY_COMPANY_PROFILE,
     },
     update: { name: LET_AGENCY_COMPANY_NAME, source: "direct", status: "approved" },
+    select: { status: true },
   })
+  return company.status
 }
 
 function jobData(job: MappedLetJob, now: Date, publishedAt: Date) {
@@ -228,7 +246,22 @@ export async function importLetJobs(
 
   const parsed = parseLetJobsResponse(await fetchLetJobs(url, key, opts.fetchImpl ?? fetch))
 
-  await ensureAgencyCompany(prisma, now)
+  const agencyStatus = await ensureAgencyCompany(prisma, now)
+  if (agencyStatus !== "approved") {
+    // 管理者が掲載元を却下している間は、作成・更新・掲載終了のどれもしない
+    console.warn(`[let-jobs] skip import: agency company status=${agencyStatus}`)
+    return {
+      configured: true,
+      fetched: parsed.fetched,
+      invalid: parsed.invalid,
+      skipped: parsed.skipped,
+      created: 0,
+      updated: 0,
+      unchanged: 0,
+      closed: 0,
+      failed: 0,
+    }
+  }
   const rows = await prisma.job.findMany({
     where: { companyId: LET_AGENCY_COMPANY_ID },
     select: { id: true, status: true, displayPriority: true, publishedAt: true, rawData: true },
@@ -294,10 +327,12 @@ export async function importLetJobs(
   // 形が読めない行があった (人事システム側の項目の型変更など) ときや、一覧が空
   // (メンテナンス中の空応答など) のときに閉じると、読めなかっただけの求人まで
   // 一斉に掲載終了になる。そのときは今回は閉じずに次回の取り込みに任せる。
-  const listIncomplete = parsed.invalid > 0 || parsed.fetched === 0
+  // 届いた行が 1 件も掲載対象にならなかった (都道府県や職種の表記が人事システム側で
+  // 変わった等) ときも、全件を一斉に閉じてしまうので閉じない。
+  const listIncomplete = parsed.invalid > 0 || parsed.fetched === 0 || parsed.jobs.length === 0
   if (plan.close.length > 0 && listIncomplete) {
     console.warn(
-      `[let-jobs] skip closing ${plan.close.length} job(s): list incomplete (fetched=${parsed.fetched}, invalid=${parsed.invalid})`
+      `[let-jobs] skip closing ${plan.close.length} job(s): list incomplete (fetched=${parsed.fetched}, invalid=${parsed.invalid}, mapped=${parsed.jobs.length})`
     )
   } else if (plan.close.length > 0) {
     const r = await prisma.job.updateMany({

@@ -281,10 +281,14 @@ describe("紹介求人: 取り込みの判定", () => {
 describe("紹介求人: 取り込みの実行", () => {
   type Row = { id: string; status: string; displayPriority: number; publishedAt: Date | null; rawData: unknown }
 
-  function fakePrisma(rows: Row[] = []) {
+  function fakePrisma(rows: Row[] = [], opts: { agencyStatus?: string } = {}) {
     const calls = { companyUpsert: [] as unknown[], create: [] as Array<{ data: Record<string, unknown> }>, update: [] as Array<{ where: { id: string }; data: Record<string, unknown> }>, updateMany: [] as unknown[] }
     const prisma = {
-      company: { upsert: vi.fn(async (a: unknown) => void calls.companyUpsert.push(a)) },
+      company: {
+        findUnique: vi.fn(async () => opts.agencyStatus ? { status: opts.agencyStatus } : null),
+        update: vi.fn(async () => ({})),
+        upsert: vi.fn(async (a: unknown) => { calls.companyUpsert.push(a); return { status: "approved" } }),
+      },
       job: {
         findMany: vi.fn(async () => rows),
         create: vi.fn(async (a: { data: Record<string, unknown> }) => void calls.create.push(a)),
@@ -366,6 +370,29 @@ describe("紹介求人: 取り込みの実行", () => {
       expect(stats).toMatchObject({ configured: true, closed: 0 })
       expect(calls.updateMany).toHaveLength(0)
     }
+  })
+
+  it("届いた行がすべて掲載対象外のときは、一覧に無い求人を閉じない (表記変更で全件が一斉に終了しない)", async () => {
+    const live = { id: "live", status: "active", displayPriority: 0, publishedAt: now, rawData: null }
+    const { prisma, calls } = fakePrisma([live])
+    const stats = await importLetJobs(prisma, {
+      fetchImpl: respond({ ok: true, jobs: [raw({ prefecture: null })] }),
+      env,
+      now,
+    })
+    expect(stats).toMatchObject({ configured: true, closed: 0 })
+    expect(calls.updateMany).toHaveLength(0)
+  })
+
+  it("管理者が掲載元の企業を却下しているあいだは、承認に戻さず、作成・更新・掲載終了もしない", async () => {
+    const live = { id: "live", status: "closed", displayPriority: 0, publishedAt: now, rawData: null }
+    const { prisma, calls } = fakePrisma([live], { agencyStatus: "rejected" })
+    const stats = await importLetJobs(prisma, { fetchImpl: respond({ ok: true, jobs: [raw()] }), env, now })
+    expect(stats).toMatchObject({ configured: true, created: 0, updated: 0, closed: 0 })
+    expect(calls.companyUpsert).toHaveLength(0)
+    expect(calls.create).toHaveLength(0)
+    expect(calls.update).toHaveLength(0)
+    expect(calls.updateMany).toHaveLength(0)
   })
 
   it("取得に失敗したとき・応答の形がおかしいときは、何も書き換えずにエラーにする (掲載中の求人を閉じない)", async () => {
