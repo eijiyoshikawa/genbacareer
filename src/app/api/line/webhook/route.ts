@@ -123,6 +123,9 @@ function isOptInRequest(input: string): boolean {
 const PHONE_REGEX = /(?:\+?81[-\s]?|0)\d{1,4}[-\s]?\d{1,4}[-\s]?\d{3,4}/g
 // メッセージから email を抽出
 const EMAIL_REGEX = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g
+// 1 通あたりに照合する件数の上限
+const MAX_PHONE_CANDIDATES_PER_MESSAGE = 2
+const MAX_EMAIL_CANDIDATES_PER_MESSAGE = 1
 
 /**
  * 入力テキストから電話番号 or メールを抽出し、直近 N 日以内の未 bind lead と
@@ -142,10 +145,15 @@ async function tryAutoBind(
     .normalize("NFKC")
     .replace(/[\u2010-\u2015\u2212\u30FC\uFF70]/g, "-")
   // 電話番号正規化: 数字とハイフン以外を除去
-  const phoneCandidates = (normalized.match(PHONE_REGEX) ?? []).map((p) =>
-    p.replace(/[\s+]/g, "")
+  // 1 通に番号・アドレスを大量に並べると、1 回分の試行で何百件も照合できてしまい
+  // 回数制限の意味が無くなる。本人が送るのは通常 1 件なので、先頭の数件だけ使う。
+  const phoneCandidates = (normalized.match(PHONE_REGEX) ?? [])
+    .slice(0, MAX_PHONE_CANDIDATES_PER_MESSAGE)
+    .map((p) => p.replace(/[\s+]/g, ""))
+  const emailCandidates = (normalized.match(EMAIL_REGEX) ?? []).slice(
+    0,
+    MAX_EMAIL_CANDIDATES_PER_MESSAGE
   )
-  const emailCandidates = normalized.match(EMAIL_REGEX) ?? []
   if (phoneCandidates.length === 0 && emailCandidates.length === 0) return null
 
   // 照合の試行回数を絞る。「紐付けました」の返信の有無から、その番号・アドレスで

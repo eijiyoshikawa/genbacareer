@@ -21,6 +21,9 @@ export const HIRING_FEE_FALLBACK = 498_000
 /** 時給から年収を推定する際の想定稼働: 1 日 8h × 月 21 日 × 12 ヶ月 */
 const HOURLY_TO_ANNUAL = 8 * 21 * 12
 
+/** 日給から年収を推定する際の想定稼働: 月 21 日 × 12 ヶ月 */
+const DAILY_TO_ANNUAL = 21 * 12
+
 type SalaryFields = {
   salaryMin?: number | null
   salaryMax?: number | null
@@ -43,6 +46,10 @@ export function estimateAnnualIncome(job: SalaryFields): number | null {
       return base
     case "hourly":
       return base * HOURLY_TO_ANNUAL
+    case "daily":
+      // 以前は日給を月給扱い (×12) にしており、日給 1.2 万円の求人の理論年収が
+      // 14.4 万円 → 成果報酬が約 5 万円と、実態の 1/21 で計算されていた
+      return base * DAILY_TO_ANNUAL
     case "monthly":
     default:
       // salaryType 不明時は月給とみなす（サイト内の既定給与形態）

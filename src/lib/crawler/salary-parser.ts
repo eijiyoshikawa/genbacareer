@@ -79,12 +79,24 @@ function normalize(text: string): string {
   s = s.replace(/[,，]/g, "")
   s = s.replace(/[～〜\-−ー]+/g, "~")
   s = s.replace(/[¥￥]/g, "")
-  // "25万" → "250000", "25万5000" → "255000", "25万円" → "250000円"
-  s = s.replace(/(\d+)万(\d+)?/g, (_, man: string, hi?: string) => {
-    const manNum = parseInt(man, 10) * 10000
-    const hiNum = hi ? parseInt(hi, 10) : 0
-    return String(manNum + hiNum)
-  })
+  // "25~35万" のように上限側にだけ「万」が付く書き方では、下限も万単位として読む。
+  // (以前は下限の 25 が 25 円扱いになり、範囲チェックで落ちて上限だけが残っていた)
+  s = s.replace(
+    /(\d+(?:\.\d+)?)(\s*~\s*)(\d+(?:\.\d+)?)万/g,
+    (whole, lower: string, sep: string, upper: string) =>
+      // "9000~1.2万" のように下限が円で書かれている場合はそのまま
+      parseFloat(lower) <= parseFloat(upper) ? `${lower}万${sep}${upper}万` : whole
+  )
+  // "25万" → "250000", "25万5000" → "255000", "25万円" → "250000円",
+  // "1.2万" → "12000" (以前は小数点で数字が分かれ、1 と 20000 に化けていた)
+  s = s.replace(
+    /(\d+(?:\.\d+)?)万(\d+)?/g,
+    (_, man: string, hi?: string) => {
+      const manNum = Math.round(parseFloat(man) * 10000)
+      const hiNum = hi ? parseInt(hi, 10) : 0
+      return String(manNum + hiNum)
+    }
+  )
   return s
 }
 
