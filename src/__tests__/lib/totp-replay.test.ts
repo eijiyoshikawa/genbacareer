@@ -37,6 +37,7 @@ vi.mock("@/lib/db", () => ({
 
 import { generateTotpSecret, currentCode } from "@/lib/totp"
 import { claimTotpStep, verifyAndClaimTotp } from "@/lib/totp-replay"
+import { prisma } from "@/lib/db"
 
 const PERIOD = 30
 const NOW_SEC = 1_800_000_010
@@ -52,6 +53,18 @@ describe("verifyAndClaimTotp (6 桁コードは 1 つの時間枠につき 1 回
   })
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it("列がまだ無い (P2022) ときは再利用チェックを省いて正しいコードを通す", async () => {
+    const secret = generateTotpSecret()
+    const missing = Object.assign(new Error("column does not exist"), { code: "P2022" })
+    vi.mocked(prisma.companyUser.findUnique).mockRejectedValueOnce(missing)
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    expect(await verifyAndClaimTotp(USER, currentCode(secret), secret)).toBe(true)
+    vi.mocked(prisma.companyUser.findUnique).mockRejectedValueOnce(missing)
+    expect(await verifyAndClaimTotp(USER, "000000", secret)).toBe(
+      currentCode(secret) === "000000"
+    )
   })
 
   it("初回の正しいコードは通り、その枠が記録される", async () => {

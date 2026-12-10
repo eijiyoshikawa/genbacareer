@@ -20,13 +20,38 @@ export async function verifyAndClaimTotp(
   code: string,
   secret: string
 ): Promise<boolean> {
-  const row = await prisma.companyUser.findUnique({
-    where: { id: companyUserId },
-    select: { totpLastUsedStep: true },
-  })
-  const step = verifyTotpStep(code, secret, row?.totpLastUsedStep)
+  let lastUsedStep: number | null | undefined
+  try {
+    const row = await prisma.companyUser.findUnique({
+      where: { id: companyUserId },
+      select: { totpLastUsedStep: true },
+    })
+    lastUsedStep = row?.totpLastUsedStep
+  } catch (error) {
+    if (!isMissingColumnError(error)) throw error
+    // 列の追加 (ensureSchema) がまだ済んでいないインスタンス。再利用の防止より
+    // ログインできることを優先し、コードの正しさだけで判定する。
+    console.warn("[totp] totp_last_used_step 列が無いため、再利用チェックを省略します")
+    return verifyTotpStep(code, secret) !== null
+  }
+  const step = verifyTotpStep(code, secret, lastUsedStep)
   if (step === null) return false
-  return claimTotpStep(companyUserId, step)
+  try {
+    return await claimTotpStep(companyUserId, step)
+  } catch (error) {
+    if (!isMissingColumnError(error)) throw error
+    console.warn("[totp] totp_last_used_step 列が無いため、使用済みの記録を省略します")
+    return true
+  }
+}
+
+/** P2022: 列が DB に無い (デプロイ直後で ALTER TABLE がまだ走っていない) */
+function isMissingColumnError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { code?: unknown }).code === "P2022"
+  )
 }
 
 /**
