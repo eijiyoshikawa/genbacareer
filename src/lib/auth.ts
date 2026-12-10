@@ -219,7 +219,7 @@ providers.push(
         email: { label: "メールアドレス", type: "email" },
         password: { label: "パスワード", type: "password" },
       },
-      authorize: countFailuresOnly("seeker", async (credentials, req) => {
+      authorize: countFailuresOnly("seeker", async (credentials) => {
         // 回数制限は countFailuresOnly で掛ける (失敗したログインだけを数える)
         if (!credentials?.email || !credentials?.password) return null
 
@@ -286,7 +286,7 @@ providers.push(
         password: { label: "パスワード", type: "password" },
         totp: { label: "認証コード", type: "text" },
       },
-      authorize: countFailuresOnly("company", async (credentials, req) => {
+      authorize: countFailuresOnly("company", async (credentials) => {
         // 回数制限は countFailuresOnly で掛ける (失敗したログインだけを数える)
         if (!credentials?.email || !credentials?.password) return null
 
