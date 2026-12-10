@@ -20,6 +20,7 @@ interface Bucket {
 }
 
 const buckets = new Map<string, Bucket>()
+const MAX_BUCKETS_BEFORE_PRUNE = 5000
 
 export interface RateLimitOptions {
   /** バケットを識別するキー（"register:1.2.3.4" など） */
@@ -48,6 +49,9 @@ export interface RateLimitResult {
  */
 export function checkRateLimit(opts: RateLimitOptions): RateLimitResult {
   const now = Date.now()
+  // 期限切れのバケットは同じキーが来ない限り残り続ける。IP や利用者ごとのキーが
+  // 長寿命のインスタンスに溜まり続けないよう、一定数を超えたら掃除する
+  if (buckets.size > MAX_BUCKETS_BEFORE_PRUNE) pruneExpiredBuckets()
   const existing = buckets.get(opts.key)
 
   if (!existing || existing.resetAt <= now) {
@@ -134,4 +138,13 @@ export function pruneExpiredBuckets(): number {
     }
   }
   return removed
+}
+
+/**
+ * checkRateLimit で消費した 1 回分を戻す。成功したログインなど「数えたくない」
+ * 試行を後から差し引くために使う (窓が切れていれば何もしない)。
+ */
+export function refundRateLimit(key: string): void {
+  const existing = buckets.get(key)
+  if (existing && existing.resetAt > Date.now() && existing.count > 0) existing.count--
 }

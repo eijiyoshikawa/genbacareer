@@ -19,9 +19,10 @@ export const dynamic = "force-dynamic"
 const NO_STORE = { "cache-control": "no-store" }
 
 function keyMatches(given: string | null): boolean {
-  const expected = process.env.EXEC_SUMMARY_KEY
+  // 環境変数に貼り付けたときの末尾の改行・空白で永久に一致しなくなるのを防ぐ
+  const expected = process.env.EXEC_SUMMARY_KEY?.trim()
   if (!expected || !given) return false
-  const a = Buffer.from(given)
+  const a = Buffer.from(given.trim())
   const b = Buffer.from(expected)
   return a.length === b.length && timingSafeEqual(a, b)
 }

@@ -6,7 +6,8 @@ import Line from "next-auth/providers/line"
 import type { Provider } from "next-auth/providers"
 import { compare } from "bcryptjs"
 import { prisma } from "./db"
-import { checkRateLimit } from "./rate-limit"
+import { checkRateLimit, refundRateLimit } from "./rate-limit"
+import { extractClientIp, isAdminAccessAllowed, parseAllowlist } from "./admin-ip-allowlist"
 import { bindLineUserToAccount } from "./line-link"
 import { ensureSchema } from "./ensure-schema"
 import {
@@ -64,16 +65,50 @@ function getIpFromRequest(req: Request | undefined): string {
  * 認証 rate-limit を確認。引っかかると Error を throw して NextAuth に
  * "RATE_LIMITED" として返す。
  */
-function assertAuthRateLimit(req: Request | undefined, scope: string) {
+function assertAuthRateLimit(req: Request | undefined, scope: string): string {
   const ip = getIpFromRequest(req)
+  const key = `auth:${scope}:${ip}`
   const rl = checkRateLimit({
-    key: `auth:${scope}:${ip}`,
+    key,
     limit: 10,
     windowMs: 15 * 60 * 1000,
   })
   if (!rl.allowed) {
     throw new AuthCodeError("RATE_LIMITED")
   }
+  return key
+}
+
+/**
+ * 失敗したログインだけを数える。以前は成功も数えていたため、現場事務所や
+ * 携帯回線 (キャリア NAT) で同じ IP を共有する利用者が、15 分に 10 回ログイン
+ * しただけで正しいパスワードでも RATE_LIMITED になっていた。
+ * 認証コードの誤り等で throw した場合は失敗として数えたままにする。
+ */
+function countFailuresOnly<C, U>(
+  scope: string,
+  fn: (credentials: C, req: Request | undefined) => Promise<U | null>
+): (credentials: C, req: Request | undefined) => Promise<U | null> {
+  return async (credentials, req) => {
+    const key = assertAuthRateLimit(req, scope)
+    const user = await fn(credentials, req)
+    if (user) refundRateLimit(key)
+    return user
+  }
+}
+
+/**
+ * 管理者ログインにも ADMIN_IP_ALLOWLIST を掛ける。middleware の許可リストは
+ * /admin・/api/admin だけで、実際にパスワードを照合する /api/auth/callback/* は
+ * middleware の対象外のため、どの IP からでも管理者パスワードを試せた。
+ */
+function assertAdminIpAllowed(req: Request | undefined) {
+  const allowed = isAdminAccessAllowed({
+    clientIp: req ? extractClientIp(req.headers) : null,
+    allowlist: parseAllowlist(process.env.ADMIN_IP_ALLOWLIST),
+    isDevelopment: process.env.NODE_ENV === "development",
+  })
+  if (!allowed) throw new AuthCodeError("FORBIDDEN")
 }
 
 // Build providers list dynamically based on available env vars
@@ -128,6 +163,7 @@ if (process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD_HASH) {
         password: { label: "パスワード", type: "password" },
       },
       async authorize(credentials, req) {
+        assertAdminIpAllowed(req)
         assertAuthRateLimit(req, "admin")
         if (!credentials?.email || !credentials?.password) return null
         if (credentials.email !== process.env.ADMIN_EMAIL) return null
@@ -161,6 +197,7 @@ if (isHubSsoEnabled()) {
         ticket: { label: "チケット", type: "text" },
       },
       async authorize(credentials, req) {
+        assertAdminIpAllowed(req)
         assertAuthRateLimit(req, "admin-hub")
         const result = await loginWithHubTicket(credentials?.ticket, {
           ipAddress: getIpFromRequest(req),
@@ -182,8 +219,8 @@ providers.push(
         email: { label: "メールアドレス", type: "email" },
         password: { label: "パスワード", type: "password" },
       },
-      async authorize(credentials, req) {
-        assertAuthRateLimit(req, "seeker")
+      authorize: countFailuresOnly("seeker", async (credentials, req) => {
+        // 回数制限は countFailuresOnly で掛ける (失敗したログインだけを数える)
         if (!credentials?.email || !credentials?.password) return null
 
         // API route のみを経由するためレイアウト側の ensureSchema (fire-and-forget)
@@ -239,7 +276,7 @@ providers.push(
           name: user.name,
           role: "seeker" as const,
         }
-      },
+      }),
     }),
     Credentials({
       id: "company-credentials",
@@ -249,8 +286,8 @@ providers.push(
         password: { label: "パスワード", type: "password" },
         totp: { label: "認証コード", type: "text" },
       },
-      async authorize(credentials, req) {
-        assertAuthRateLimit(req, "company")
+      authorize: countFailuresOnly("company", async (credentials, req) => {
+        // 回数制限は countFailuresOnly で掛ける (失敗したログインだけを数える)
         if (!credentials?.email || !credentials?.password) return null
 
         // 同上: API route のみのためレイアウト側の self-heal に頼れない
@@ -341,7 +378,7 @@ providers.push(
           companyId: companyUser.companyId,
           mustChangePassword: companyUser.mustChangePassword,
         }
-      },
+      }),
     }),
 )
 

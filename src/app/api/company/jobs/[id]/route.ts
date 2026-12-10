@@ -21,16 +21,17 @@ const updateJobSchema = z.object({
   category: z.string().min(1).max(50).optional(),
   subcategory: z.string().max(50).nullable().optional(),
   employmentType: z.enum(["full_time", "part_time", "contract"]).nullable().optional(),
-  description: z.string().nullable().optional(),
-  requirements: z.string().nullable().optional(),
+  // 上限は公開ページ・一覧・フィードの肥大化を防ぐための緩い値 (通常の求人の数倍)
+  description: z.string().max(20000).nullable().optional(),
+  requirements: z.string().max(10000).nullable().optional(),
   salaryMin: z.number().int().min(0).max(100_000_000).nullable().optional(),
   salaryMax: z.number().int().min(0).max(100_000_000).nullable().optional(),
   salaryType: z.enum(["monthly", "daily", "hourly", "annual"]).nullable().optional(),
   prefecture: z.string().min(1).max(10).optional(),
   city: z.string().max(50).nullable().optional(),
-  address: z.string().nullable().optional(),
-  benefits: z.array(z.string()).optional(),
-  tags: z.array(z.string()).optional(),
+  address: z.string().max(300).nullable().optional(),
+  benefits: z.array(z.string().max(200)).max(50).optional(),
+  tags: z.array(z.string().max(100)).max(50).optional(),
   videoUrls: z.array(z.string().url().max(500)).max(6).optional(),
   // 求人画像は公開ページにそのまま埋め込む。https の公開 URL だけを受け付ける。
   // 検査は保存済みの値と突き合わせてから行う (下の findNewUnsafeImageUrl)。
