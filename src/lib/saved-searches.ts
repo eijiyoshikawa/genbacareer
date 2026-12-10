@@ -21,6 +21,11 @@ export type SavedSearchInput = {
   source?: string | null
   tags?: string[] | null
   excludeKeywords?: string[] | null
+  /**
+   * 求職者がブロックした企業 ID (現職バレ防止)。/jobs やおすすめと同じく
+   * アラートからも除外する。保存検索そのものの条件ではなくユーザー設定。
+   */
+  blockedCompanyIds?: string[] | null
 }
 
 export function buildJobWhere(
@@ -52,6 +57,28 @@ export function buildJobWhere(
     })
   )
 
+  const blockedCompanyIds = (input.blockedCompanyIds ?? []).filter(Boolean)
+  const andFilters = [
+    ...excludeFilters,
+    // companyId が NULL の求人 (企業未紐付けの HW 求人) は notIn だと丸ごと
+    // 落ちるため NULL を明示的に許可する
+    ...(blockedCompanyIds.length > 0
+      ? [
+          {
+            OR: [
+              { companyId: null },
+              { companyId: { notIn: blockedCompanyIds } },
+            ],
+          },
+        ]
+      : []),
+    // salaryMin は「月給 X 万円以上」なので年収・時給・日給の求人を数値だけで
+    // 比較しない (/jobs・/salary/[range] と同じ規則)
+    ...(input.salaryMin
+      ? [{ OR: [{ salaryType: "monthly" }, { salaryType: null }] }]
+      : []),
+  ]
+
   return {
     status: "active" as const,
     ...categoryFilter,
@@ -77,7 +104,7 @@ export function buildJobWhere(
           ],
         }
       : {}),
-    ...(excludeFilters.length > 0 ? { AND: excludeFilters } : {}),
+    ...(andFilters.length > 0 ? { AND: andFilters } : {}),
     ...(since
       ? { publishedAt: { gte: since, ...(until ? { lt: until } : {}) } }
       : {}),
@@ -143,6 +170,7 @@ export async function findNewMatchingJobs(
     source: string | null
     tags?: string[]
     excludeKeywords?: string[]
+    blockedCompanyIds?: string[]
     lastNotifiedAt: Date | null
     createdAt: Date
   },

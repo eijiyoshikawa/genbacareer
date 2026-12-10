@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import { formatManYen } from "@/lib/salary-format"
 import Link from "next/link"
 import { MessageCircle, Loader2, ExternalLink, User, Phone, Mail, Briefcase, Banknote, MapPin, ArrowRight, Building2 } from "lucide-react"
 import { gaTrackLead } from "@/lib/ga4"
@@ -354,7 +355,7 @@ function formatSalary(
   if (!min) return "応相談"
   const unit = type === "hourly" ? "時給" : type === "annual" ? "年収" : "月給"
   const fmt = (n: number) =>
-    n >= 10000 ? `${(n / 10000).toFixed(0)}万` : `${n.toLocaleString()}`
+    n >= 10000 ? `${formatManYen(n)}万` : `${n.toLocaleString()}`
   if (min && max) return `${unit} ${fmt(min)}〜${fmt(max)}円`
   return `${unit} ${fmt(min)}円〜`
 }

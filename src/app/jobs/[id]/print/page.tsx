@@ -11,6 +11,7 @@
  */
 
 import { prisma } from "@/lib/db"
+import { formatManYen } from "@/lib/salary-format"
 import { notFound, redirect } from "next/navigation"
 import { headers } from "next/headers"
 import { auth } from "@/lib/auth"
@@ -238,7 +239,7 @@ function formatSalary(
           : "月給"
   const fmt = (n: number) =>
     type !== "hourly" && type !== "daily" && n >= 10000
-      ? `${(n / 10000).toFixed(0)}万`
+      ? `${formatManYen(n)}万`
       : n.toLocaleString()
   if (min && max) return `${unit} ${fmt(min)} 〜 ${fmt(max)} 円`
   if (min) return `${unit} ${fmt(min)} 円〜`

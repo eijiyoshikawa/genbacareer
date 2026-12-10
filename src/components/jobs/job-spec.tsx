@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import { formatManYen } from "@/lib/salary-format"
 import {
   Briefcase,
   IdentificationCard,
@@ -66,7 +67,7 @@ function salaryLabel(
     type === "hourly" ? "時給" : type === "annual" ? "年収" : type === "daily" ? "日給" : "月給"
   const useMan = type !== "hourly" && type !== "daily"
   const fmt = (n: number) =>
-    useMan && n >= 10000 ? `${(n / 10000).toFixed(0)}万円` : `${n.toLocaleString()}円`
+    useMan && n >= 10000 ? `${formatManYen(n)}万円` : `${n.toLocaleString()}円`
   if (min && max) return `${unit} ${fmt(min)} 〜 ${fmt(max)}`
   if (min) return `${unit} ${fmt(min)}〜`
   return `${unit} 〜${fmt(max!)}`

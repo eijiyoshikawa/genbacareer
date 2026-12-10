@@ -38,6 +38,12 @@ export async function GET(request: Request) {
     where: { alertEnabled: true, user: { status: "active" } },
     orderBy: { lastNotifiedAt: { sort: "asc", nulls: "first" } },
     take: 500,
+    // ブロック企業 / NG キーワードは /jobs・おすすめでは除外しているのに
+    // アラートでは除外しておらず、現職バレ防止でブロックした企業の求人が
+    // 新着通知として届いていた
+    include: {
+      user: { select: { blockedCompanyIds: true, blockedKeywords: true } },
+    },
   })
 
   let searchProcessed = 0
@@ -46,7 +52,18 @@ export async function GET(request: Request) {
   for (const s of searches) {
     searchProcessed++
     try {
-      const matches = await findNewMatchingJobs(s, 5, startedAt)
+      const matches = await findNewMatchingJobs(
+        {
+          ...s,
+          excludeKeywords: [
+            ...(s.excludeKeywords ?? []),
+            ...(s.user?.blockedKeywords ?? []).filter((k) => k.trim() !== ""),
+          ],
+          blockedCompanyIds: s.user?.blockedCompanyIds ?? [],
+        },
+        5,
+        startedAt,
+      )
       if (matches.length === 0) {
         await prisma.savedSearch.update({
           where: { id: s.id },
