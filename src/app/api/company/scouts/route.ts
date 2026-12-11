@@ -29,6 +29,7 @@ import { sendScoutEmail } from "@/lib/email"
 import { parsePrefs } from "@/lib/notification-prefs"
 import { canSendScoutByPlan, isPlanActive } from "@/lib/plans"
 import { isScoutEnabled } from "@/lib/feature-flags"
+import { getSuspendedCompanyError } from "@/lib/company-auth"
 
 export const dynamic = "force-dynamic"
 export const runtime = "nodejs"
@@ -52,6 +53,12 @@ export async function POST(request: NextRequest) {
   const auth = await requireCompanyUser()
   if (!auth) {
     return NextResponse.json({ error: "認証が必要です" }, { status: 401 })
+  }
+  // 利用停止 (却下) した企業には送信も履歴 (求職者の名前を含む) の閲覧もさせない。
+  // 他の企業向け API と同じ扱い。
+  const suspended = await getSuspendedCompanyError(auth.companyId)
+  if (suspended) {
+    return NextResponse.json({ error: suspended }, { status: 403 })
   }
 
   // スカウト機能は求職者 1 万人突破まで未解放
@@ -91,6 +98,7 @@ export async function POST(request: NextRequest) {
     select: {
       id: true,
       status: true,
+      expiresAt: true,
       title: true,
       companyId: true,
       company: {
@@ -257,6 +265,12 @@ export async function GET() {
   const auth = await requireCompanyUser()
   if (!auth) {
     return NextResponse.json({ error: "認証が必要です" }, { status: 401 })
+  }
+  // 利用停止 (却下) した企業には送信も履歴 (求職者の名前を含む) の閲覧もさせない。
+  // 他の企業向け API と同じ扱い。
+  const suspended = await getSuspendedCompanyError(auth.companyId)
+  if (suspended) {
+    return NextResponse.json({ error: suspended }, { status: 403 })
   }
 
   const scouts = await prisma.scoutMessage.findMany({

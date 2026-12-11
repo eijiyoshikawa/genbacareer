@@ -42,7 +42,8 @@ export function buildScoutExpiry(sentAt: Date): Date {
 
 /**
  * スカウト送信可否の判定。
- * - 求人が active であること
+ * - 求人が active で、応募期限 (expiresAt) を過ぎていないこと
+ *   (期限切れを閉じる cron は 1 日 1 回なので、それまでの間に送ると応募できないスカウトになる)
  * - 求職者が searching または employed_open であること (hired は除く)
  * - 求職者アカウントが active であること
  */
@@ -50,11 +51,12 @@ export function canSendScout({
   job,
   user,
 }: {
-  job: { status: string } | null | undefined
+  job: { status: string; expiresAt?: Date | null } | null | undefined
   user: { status: string; jobSearchStatus: string } | null | undefined
 }): boolean {
   if (!job || !user) return false
   if (job.status !== "active") return false
+  if (job.expiresAt && job.expiresAt.getTime() <= Date.now()) return false
   if (user.status !== "active") return false
   if (user.jobSearchStatus !== "searching" && user.jobSearchStatus !== "employed_open") {
     return false
