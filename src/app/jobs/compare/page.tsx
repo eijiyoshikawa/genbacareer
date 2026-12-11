@@ -16,6 +16,7 @@ import { ArrowLeft, X, MapPin, Money, Buildings } from "@phosphor-icons/react/di
 import { getCategoryLabel } from "@/lib/categories"
 import { jobSourceLabel } from "@/lib/let-agency"
 import type { Metadata } from "next"
+import { formatManYen } from "@/lib/man-yen"
 
 export const dynamic = "force-dynamic"
 
@@ -291,7 +292,7 @@ function formatSalary(
           : "月給"
   const useManYen = type !== "hourly" && type !== "daily"
   const fmt = (n: number) =>
-    useManYen && n >= 10000 ? `${(n / 10000).toFixed(0)}万` : n.toLocaleString()
+    useManYen && n >= 10000 ? `${formatManYen(n)}万` : n.toLocaleString()
   if (min && max) return `${unit} ${fmt(min)}〜${fmt(max)}円`
   if (min) return `${unit} ${fmt(min)}円〜`
   return `${unit} 〜${fmt(max!)}円`

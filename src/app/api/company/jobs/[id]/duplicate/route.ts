@@ -74,6 +74,8 @@ export async function POST(
       benefits: original.benefits,
       tags: original.tags,
       videoUrls: original.videoUrls,
+      // 写真も引き継ぐ (以前は複製すると写真が消えていた)
+      imageUrls: original.imageUrls,
       status: "draft",
       publishedAt: null,
       expiresAt: null,

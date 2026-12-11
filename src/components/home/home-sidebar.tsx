@@ -3,6 +3,7 @@ import Image from "next/image"
 import { CaretRight } from "@phosphor-icons/react/dist/ssr"
 import { assignDefaultJobImages } from "@/lib/default-job-images"
 import { JobImageNotice } from "@/components/jobs/job-image-notice"
+import { formatManYen } from "@/lib/man-yen"
 
 type SidebarJob = {
   id: string
@@ -252,7 +253,7 @@ function formatSalaryShort(
   const useManYen = type !== "hourly" && type !== "daily"
   const fmt = (n: number) =>
     useManYen && n >= 10000
-      ? `${(n / 10000).toFixed(0)}万`
+      ? `${formatManYen(n)}万`
       : `${n.toLocaleString()}`
   if (max) return `${unit} ${fmt(min)}〜${fmt(max)}円`
   return `${unit} ${fmt(min)}円〜`

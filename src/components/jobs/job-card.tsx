@@ -11,6 +11,7 @@ import { FavoriteButton } from "./favorite-button"
 import { CompareAddButton } from "./compare-add-button"
 import { JobCardActions } from "./job-card-actions"
 import { JobImageNotice } from "./job-image-notice"
+import { formatManYen } from "@/lib/man-yen"
 
 type JobCardProps = {
   id: string
@@ -343,7 +344,7 @@ function formatSalary(
   const useManYen = type !== "hourly" && type !== "daily"
   const fmt = (n: number) =>
     useManYen && n >= 10000
-      ? `${(n / 10000).toFixed(0)}万`
+      ? `${formatManYen(n)}万`
       : `${n.toLocaleString()}`
   if (min && max) return `${unit} ${fmt(min)}〜${fmt(max)}円`
   if (min) return `${unit} ${fmt(min)}円〜`

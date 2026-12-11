@@ -21,6 +21,7 @@ import Image from "next/image"
 import { getCategoryLabel } from "@/lib/categories"
 import { jobSourceLabel } from "@/lib/let-agency"
 import { PrintTrigger } from "./print-trigger"
+import { formatManYen } from "@/lib/man-yen"
 
 export const dynamic = "force-dynamic"
 
@@ -238,7 +239,7 @@ function formatSalary(
           : "月給"
   const fmt = (n: number) =>
     type !== "hourly" && type !== "daily" && n >= 10000
-      ? `${(n / 10000).toFixed(0)}万`
+      ? `${formatManYen(n)}万`
       : n.toLocaleString()
   if (min && max) return `${unit} ${fmt(min)} 〜 ${fmt(max)} 円`
   if (min) return `${unit} ${fmt(min)} 円〜`

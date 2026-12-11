@@ -1,5 +1,6 @@
 import { CaretDown } from "@phosphor-icons/react/dist/ssr"
 import { getCategoryLabel } from "@/lib/categories"
+import { formatManYen } from "@/lib/man-yen"
 
 /**
  * 「この求人に関するよくある質問」FAQ アコーディオン（建職バンク参考）。
@@ -27,7 +28,7 @@ function salaryText(min: number | null, max: number | null, type: string | null)
     type === "hourly" ? "時給" : type === "annual" ? "年収" : type === "daily" ? "日給" : "月給"
   const useMan = type !== "hourly" && type !== "daily"
   const fmt = (n: number) =>
-    useMan && n >= 10000 ? `${(n / 10000).toFixed(0)}万円` : `${n.toLocaleString()}円`
+    useMan && n >= 10000 ? `${formatManYen(n)}万円` : `${n.toLocaleString()}円`
   if (min && max) return `${unit} ${fmt(min)}〜${fmt(max)} です。`
   if (min) return `${unit} ${fmt(min)}〜 です。`
   return `${unit} 〜${fmt(max!)} です。`

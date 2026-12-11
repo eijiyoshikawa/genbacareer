@@ -56,6 +56,7 @@ import {
   LET_AGENCY_NOTICE,
   isLetAgencyCompanyId,
 } from "@/lib/let-agency"
+import { formatManYen } from "@/lib/man-yen"
 
 type Props = {
   params: Promise<{ id: string }>
@@ -932,7 +933,7 @@ function formatSalary(
   const useManYen = type !== "hourly" && type !== "daily"
   const fmt = (n: number) =>
     useManYen && n >= 10000
-      ? `${(n / 10000).toFixed(0)}万`
+      ? `${formatManYen(n)}万`
       : `${n.toLocaleString()}`
   if (min && max) return `${unit} ${fmt(min)}〜${fmt(max)}円`
   if (min) return `${unit} ${fmt(min)}円〜`

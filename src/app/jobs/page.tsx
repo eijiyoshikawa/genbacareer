@@ -206,6 +206,11 @@ export default async function JobsPage({ searchParams }: Props) {
     new Set(conditionList.flatMap((l) => CONDITION_TAGMAP.get(l) ?? [l]))
   )
 
+  // 給与の絞り込みは「月給 X 万円」。年収・時給・日給の求人が数値だけで混ざらないよう
+  // 月給 (と種別不明) に限る (/salary/[range] の LP と同じ扱い)。
+  // 例: 「月給 40 万円以上」に 年収 300 万円 (salaryMin 3,000,000) の求人が出ていた。
+  const monthlySalaryOnly = salaryMinYen !== null || salaryMaxYen !== null
+
   const where = {
     status: "active" as const,
     ...(params.prefecture && { prefecture: params.prefecture }),
@@ -226,8 +231,11 @@ export default async function JobsPage({ searchParams }: Props) {
       ],
     }),
     // 17.3 ブロック企業除外 / NG キーワード除外
-    ...((blockedCompanyIds.length > 0 || blockedKeywords.length > 0) && {
+    ...((blockedCompanyIds.length > 0 || blockedKeywords.length > 0 || monthlySalaryOnly) && {
       AND: [
+        ...(monthlySalaryOnly
+          ? [{ OR: [{ salaryType: "monthly" }, { salaryType: null }] }]
+          : []),
         // companyId が NULL の求人 (企業未紐付けのハローワーク求人) は `NOT IN` が
         // NULL になり丸ごと除外されてしまうため、NULL を明示的に許可する
         ...(blockedCompanyIds.length > 0

@@ -112,6 +112,10 @@ function buildFuzzyWhere(input: FuzzySearchInput): {
     whereClauses.push(`AND salary_max <= $${++n}`)
     params.push(input.salaryMax)
   }
+  // 給与の絞り込みは月給の金額。年収・時給・日給の求人を数値だけで混ぜない
+  if (input.salaryMin || input.salaryMax) {
+    whereClauses.push("AND (salary_type = 'monthly' OR salary_type IS NULL)")
+  }
   // hasVideo はパラメータ不要のインライン条件
   if (input.hasVideo === true) {
     whereClauses.push("AND coalesce(array_length(video_urls, 1), 0) > 0")

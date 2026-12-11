@@ -43,6 +43,7 @@ import { VoiceSection } from "@/components/home/voice-section"
 import { LineLoginButton } from "@/components/auth/line-login-button"
 import { unstable_cache } from "next/cache"
 import type { Metadata } from "next"
+import { formatManYen } from "@/lib/man-yen"
 
 // 「掲載求人数」の表示値は週 1 回だけ更新する（毎日の増減で数字が揺れて
 // 見えるのを防ぐ）。ページ本体の ISR(24h) や求人リスト・カテゴリ件数の
@@ -994,7 +995,7 @@ function formatSalary(
   const useManYen = type !== "hourly" && type !== "daily"
   const fmt = (n: number) =>
     useManYen && n >= 10000
-      ? `${(n / 10000).toFixed(0)}万`
+      ? `${formatManYen(n)}万`
       : `${n.toLocaleString()}`
   if (min && max) return `${unit} ${fmt(min)}〜${fmt(max)}円`
   return `${unit} ${fmt(min)}円〜`

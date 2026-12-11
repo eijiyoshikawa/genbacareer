@@ -68,5 +68,8 @@ export function buildPublicJobOrderBy(
     }
   })()
 
-  return [DISPLAY_PRIORITY_ASC, ...tail]
+  // 最後に一意なキーで並びを固定する。同じ取り込みで作られた紹介求人のように
+  // 並び替えのキーがすべて同じ求人があると、skip/take のページ送りで
+  // 同じ求人が 2 ページに出たり、どのページにも出ない求人ができたりしていた。
+  return [DISPLAY_PRIORITY_ASC, ...tail, { id: "asc" }]
 }
