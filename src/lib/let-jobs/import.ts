@@ -24,6 +24,7 @@ import {
   LET_ALLOWED_CATEGORIES,
   letJobSchema,
   letJobsResponseSchema,
+  letJobUuid,
   mapLetJob,
   type LetJobSkipReason,
   type MappedLetJob,
@@ -48,8 +49,15 @@ export type LetJobSyncPlan = {
   close: string[]
 }
 
-/** 取得した求人と、取り込み済みの求人を見比べて、作成・更新・掲載終了を決める (純粋関数) */
-export function planLetJobSync(existing: ExistingLetJob[], incoming: MappedLetJob[]): LetJobSyncPlan {
+/**
+ * 取得した求人と、取り込み済みの求人を見比べて、作成・更新・掲載終了を決める (純粋関数)
+ * keepOpen: 一覧には載っているが形が読めなかった求人の ID。人事システムではまだ公開中なので閉じない
+ */
+export function planLetJobSync(
+  existing: ExistingLetJob[],
+  incoming: MappedLetJob[],
+  keepOpen: ReadonlySet<string> = new Set()
+): LetJobSyncPlan {
   const byId = new Map(existing.map((e) => [e.id, e]))
   const plan: LetJobSyncPlan = { create: [], update: [], unchanged: [], close: [] }
   const seen = new Set<string>()
@@ -63,7 +71,7 @@ export function planLetJobSync(existing: ExistingLetJob[], incoming: MappedLetJo
     } else plan.update.push(job)
   }
   for (const e of existing) {
-    if (!seen.has(e.id) && e.status === "active") plan.close.push(e.id)
+    if (!seen.has(e.id) && !keepOpen.has(e.id) && e.status === "active") plan.close.push(e.id)
   }
   return plan
 }
@@ -73,6 +81,8 @@ export type ParsedLetJobs = {
   fetched: number
   /** 形が読めなかった件数 */
   invalid: number
+  /** 形が読めなかった求人のうち、ID だけは読めたもの (ゲンバキャリア側の ID)。掲載終了にしない */
+  invalidIds: string[]
   skipped: Record<LetJobSkipReason, number>
 }
 
@@ -84,12 +94,16 @@ export function parseLetJobsResponse(body: unknown): ParsedLetJobs {
     jobs: [],
     fetched: envelope.data.jobs.length,
     invalid: 0,
+    invalidIds: [],
     skipped: { no_title: 0, no_prefecture: 0, not_construction: 0 },
   }
   for (const raw of envelope.data.jobs) {
     const parsed = letJobSchema.safeParse(raw)
     if (!parsed.success) {
       out.invalid++
+      // 1 項目の型違いなどで読めなくても、人事システムでは公開中。ID が読めれば閉じずに残す
+      const id = raw && typeof raw === "object" ? (raw as { id?: unknown }).id : undefined
+      if (typeof id === "string" && id.trim()) out.invalidIds.push(letJobUuid(id.trim()))
       continue
     }
     const mapped = mapLetJob(parsed.data)
@@ -236,7 +250,8 @@ export async function importLetJobs(
   const publishedAtById = new Map(rows.map((r) => [r.id, r.publishedAt]))
   const plan = planLetJobSync(
     rows.map((r) => ({ id: r.id, status: r.status, displayPriority: r.displayPriority, contentHash: hashOf(r.rawData) })),
-    parsed.jobs
+    parsed.jobs,
+    new Set(parsed.invalidIds)
   )
 
   let created = 0
@@ -265,7 +280,9 @@ export async function importLetJobs(
     }
   }
   let closed = 0
-  if (plan.close.length > 0) {
+  // 人事システムが一時的に空の一覧を返したときに、紹介求人をまとめて閉じない
+  // (0 件は classifyLetImport で失敗として数え、続けばお知らせが出る)
+  if (plan.close.length > 0 && parsed.fetched > 0) {
     const r = await prisma.job.updateMany({
       where: { id: { in: plan.close }, companyId: LET_AGENCY_COMPANY_ID, status: "active" },
       data: { status: "closed" },

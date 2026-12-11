@@ -367,6 +367,28 @@ describe("紹介求人: 取り込みの実行", () => {
     }
   })
 
+  it("人事システムが空の一覧を返したときは、掲載中の紹介求人を閉じない", async () => {
+    const { prisma, calls } = fakePrisma([{ id: "live", status: "active", displayPriority: 0, publishedAt: now, rawData: null }])
+    const stats = await importLetJobs(prisma, { fetchImpl: respond({ ok: true, jobs: [] }), env, now })
+    expect(stats).toMatchObject({ fetched: 0, closed: 0 })
+    expect(calls.updateMany).toHaveLength(0)
+  })
+
+  it("形の読めない 1 件は、ID が読めれば閉じずに残す (人事システムではまだ公開中)", async () => {
+    const brokenId = "22222222-2222-4222-8222-222222222222"
+    const { prisma, calls } = fakePrisma([
+      { id: letJobUuid(brokenId), status: "active", displayPriority: 0, publishedAt: now, rawData: null },
+      { id: "gone", status: "active", displayPriority: 0, publishedAt: now, rawData: null },
+    ])
+    const stats = await importLetJobs(prisma, {
+      fetchImpl: respond({ ok: true, jobs: [raw(), { ...raw({ id: brokenId }), title: null, headcount: "abc" }] }),
+      env,
+      now,
+    })
+    expect(stats).toMatchObject({ invalid: 1, closed: 1 })
+    expect(calls.updateMany[0]).toMatchObject({ where: { id: { in: ["gone"] } } })
+  })
+
   it("1 件の書き込みに失敗しても残りは続け、失敗した件数を返す", async () => {
     const { prisma, calls } = fakePrisma()
     ;(prisma as unknown as { job: { create: ReturnType<typeof vi.fn> } }).job.create
