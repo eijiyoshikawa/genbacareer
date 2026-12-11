@@ -24,6 +24,7 @@ import { sendApplicationStatusEmail } from "@/lib/application-notifications"
 import { notifyApplicationStatusChange } from "@/lib/notifications"
 import { parsePrefs } from "@/lib/notification-prefs"
 import { VALID_STATUS_TRANSITIONS, buildOfferSalarySnapshotData } from "@/lib/application-status"
+import { syncApplicationToCalendar } from "@/lib/application-calendar-sync"
 
 const ALLOWED_STATUSES = [
   "applied",
@@ -99,6 +100,7 @@ export async function POST(request: Request) {
 
   let updated = 0
   let skipped = 0
+  const rejectedIds: string[] = []
   const toNotify: Array<{
     userId: string
     applicationId: string
@@ -145,6 +147,7 @@ export async function POST(request: Request) {
       continue
     }
     updated++
+    if (newStatus === "rejected") rejectedIds.push(application.id)
 
     // 単体更新と同じく求職者へ通知する (一括変更だけ無通知だと、不採用・選考進行が
     // 本人に伝わらない)。退会・凍結済みには送らない。
@@ -183,6 +186,17 @@ export async function POST(request: Request) {
         )
       }
     }
+  }
+
+  // 不採用にした応募の面接予定をカレンダーから消す (単体更新と同じ)
+  if (rejectedIds.length > 0) {
+    after(async () => {
+      for (const id of rejectedIds) {
+        await syncApplicationToCalendar(id).catch((e) => {
+          console.warn(`[calendar-sync] failed: ${e instanceof Error ? e.message : e}`)
+        })
+      }
+    })
   }
 
   // 通知はレスポンス返却後に送る (最大 200 件のメール送信で応答を待たせない)。

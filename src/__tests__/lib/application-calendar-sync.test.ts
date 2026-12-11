@@ -15,6 +15,7 @@ type Row = {
   interviewVenue: string | null
   interviewUrl: string | null
   googleCalendarEventId: string | null
+  status?: string
 }
 
 const APP_ID = "app-1"
@@ -28,6 +29,7 @@ const state = vi.hoisted(() => ({
   /** createCalendarEvent が解決する前に差し込む処理 (並行実行の再現用) */
   beforeCreateResolves: null as null | (() => Promise<void>),
   createShouldFail: false,
+  email: "taro@example.com" as string | null,
 }))
 
 vi.mock("@/lib/db", () => ({
@@ -37,7 +39,7 @@ vi.mock("@/lib/db", () => ({
         state.row
           ? {
               ...state.row,
-              user: { name: "山田 太郎", email: "taro@example.com" },
+              user: { name: "山田 太郎", email: state.email },
               job: { title: "型枠大工" },
               company: { name: "テスト建設" },
             }
@@ -119,10 +121,32 @@ describe("syncApplicationToCalendar", () => {
     state.nextEventNo = 1
     state.beforeCreateResolves = null
     state.createShouldFail = false
+    state.email = "taro@example.com"
     setRow()
   })
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it("不採用・取り消しになった応募は、面接日時が残っていても予定を消す", async () => {
+    await syncApplicationToCalendar(APP_ID)
+    expect(state.events.size).toBe(1)
+
+    for (const status of ["rejected", "withdrawn"]) {
+      setRow({ status, googleCalendarEventId: "event1" })
+      state.events.set("event1", FIRST.toISOString())
+      await syncApplicationToCalendar(APP_ID)
+      expect(deleteCalendarEvent).toHaveBeenCalled()
+      expect(state.events.size).toBe(0)
+    }
+  })
+
+  it("LINE ログインの仮アドレスは招待の宛先に入れない", async () => {
+    state.email = "line_abc@line.local"
+    await syncApplicationToCalendar(APP_ID)
+    const input = vi.mocked(createCalendarEvent).mock.calls[0][1] as { attendees?: string[]; description: string }
+    expect(input.attendees).toBeUndefined()
+    expect(input.description).not.toContain("line.local")
   })
 
   it("予定が無ければ作って ID を保存する", async () => {

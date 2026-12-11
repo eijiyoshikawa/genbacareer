@@ -13,8 +13,10 @@
  *   - 企業側通知（既存の通知レイヤがあれば連動。なくても DB のみで OK）
  */
 
+import { after } from "next/server"
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
+import { syncApplicationToCalendar } from "@/lib/application-calendar-sync"
 
 export const dynamic = "force-dynamic"
 export const runtime = "nodejs"
@@ -101,6 +103,13 @@ export async function POST(
       { status: 409 }
     )
   }
+
+  // 企業がすでに面接の予定をカレンダーに入れていたら消す
+  after(() =>
+    syncApplicationToCalendar(id).catch((e) => {
+        console.warn(`[calendar-sync] failed: ${e instanceof Error ? e.message : e}`)
+      })
+  )
 
   return Response.json({ ok: true })
 }
