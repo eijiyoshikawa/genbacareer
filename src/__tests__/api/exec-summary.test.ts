@@ -176,6 +176,11 @@ describe("resolvePeriod", () => {
     expect(resolvePeriod(new URLSearchParams(), now, 10)).toEqual({ asOf: "2026-12-09", fyStart: "2026-10" })
     expect(resolvePeriod(new URLSearchParams("asOf=2026-09-30"), now, 10)).toEqual({ asOf: "2026-09-30", fyStart: "2025-10" })
   })
+  it("暦にない日付・月は既定に戻す (500 にしない)", () => {
+    expect(resolvePeriod(new URLSearchParams("asOf=2026-13-01"), now, 10)).toEqual({ asOf: "2026-12-09", fyStart: "2026-10" })
+    expect(resolvePeriod(new URLSearchParams("asOf=2026-02-31"), now, 10)).toEqual({ asOf: "2026-12-09", fyStart: "2026-10" })
+    expect(resolvePeriod(new URLSearchParams("asOf=2026-11-30&fyStart=2026-00"), now, 10)).toEqual({ asOf: "2026-11-30", fyStart: "2026-10" })
+  })
   it("おかしな値・asOf より後の fyStart は既定に戻す", () => {
     expect(resolvePeriod(new URLSearchParams("asOf=x&fyStart=2027-01"), now, 10)).toEqual({ asOf: "2026-12-09", fyStart: "2026-10" })
   })
