@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db"
 import Link from "next/link"
 import type { Metadata } from "next"
 import { Pagination } from "@/components/pagination"
+import { parsePositiveInt } from "@/lib/utils"
 
 export const metadata: Metadata = {
   title: "企業管理",
@@ -23,7 +24,7 @@ export default async function AdminCompaniesPage({
   searchParams: Promise<{ page?: string; q?: string; status?: string }>
 }) {
   const params = await searchParams
-  const page = Math.max(1, Number(params.page) || 1)
+  const page = parsePositiveInt(params.page, 1)
   const query = params.q || ""
   const statusFilter = (params.status as StatusFilter) || "all"
   const perPage = 20

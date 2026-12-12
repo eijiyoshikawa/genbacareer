@@ -7,6 +7,7 @@ import type { Metadata } from "next"
 import { Bell, CircleCheck } from "lucide-react"
 import { NotificationList } from "./notification-list"
 import { ListRowSkeleton } from "@/components/ui/skeleton"
+import { parsePositiveInt } from "@/lib/utils"
 
 export const metadata: Metadata = {
   title: "通知",
@@ -24,7 +25,7 @@ export default async function NotificationsPage({
   if (!session?.user?.id) redirect("/login")
 
   const params = await searchParams
-  const page = Math.max(1, Number(params.page) || 1)
+  const page = parsePositiveInt(params.page, 1)
   const filter = params.filter === "unread" ? "unread" : "all"
 
   return (

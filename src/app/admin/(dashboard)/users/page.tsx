@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db"
 import { Users, ShieldAlert, ShieldCheck } from "lucide-react"
 import type { Metadata } from "next"
 import { UserStatusToggle } from "./status-toggle"
+import { parsePositiveInt } from "@/lib/utils"
 
 export const metadata: Metadata = {
   title: "ユーザー管理",
@@ -25,7 +26,7 @@ export default async function AdminUsersPage({
   const sp = await searchParams
   const status = sp.status ?? "all"
   const q = sp.q?.trim() ?? ""
-  const page = Math.max(1, Number(sp.page ?? "1"))
+  const page = parsePositiveInt(sp.page, 1)
 
   const where = {
     ...(status === "active"

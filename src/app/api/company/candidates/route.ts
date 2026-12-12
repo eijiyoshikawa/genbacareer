@@ -1,6 +1,7 @@
 import { type NextRequest } from "next/server"
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
+import { parsePositiveInt } from "@/lib/utils"
 
 export async function GET(request: NextRequest) {
   const session = await auth()
@@ -21,7 +22,7 @@ export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl
   const prefecture = searchParams.get("prefecture")
   const category = searchParams.get("category")
-  const page = Math.max(1, Number(searchParams.get("page")) || 1)
+  const page = parsePositiveInt(searchParams.get("page"), 1)
   const perPage = 20
 
   const where = {

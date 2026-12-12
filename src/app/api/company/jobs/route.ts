@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { CATEGORIES } from "@/lib/categories"
 import { requireCompanyAuth, isCompanyAuthError } from "@/lib/company-auth"
+import { parsePositiveInt } from "@/lib/utils"
 
 const VALID_CATEGORIES = CATEGORIES.map((c) => c.value)
 
@@ -46,7 +47,7 @@ export async function GET(request: NextRequest) {
   }
 
   const { searchParams } = request.nextUrl
-  const page = Math.max(1, Number(searchParams.get("page")) || 1)
+  const page = parsePositiveInt(searchParams.get("page"), 1)
   const perPage = 20
   const status = searchParams.get("status")
 

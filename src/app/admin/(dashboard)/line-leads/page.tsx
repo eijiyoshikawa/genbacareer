@@ -10,6 +10,7 @@ import {
 } from "@/lib/line-lead-status"
 import { LeadRow, type LeadRowData } from "./lead-row"
 import type { Metadata } from "next"
+import { parsePositiveInt } from "@/lib/utils"
 
 export const metadata: Metadata = {
   title: "LINE リード管理",
@@ -24,7 +25,7 @@ const PER_PAGE = 30
 
 export default async function AdminLineLeadsPage({ searchParams }: Props) {
   const params = await searchParams
-  const page = Math.max(1, Number(params.page ?? "1"))
+  const page = parsePositiveInt(params.page, 1)
   const statusFilter = isLeadStatus(params.status) ? params.status : undefined
   const q = (params.q ?? "").trim()
 

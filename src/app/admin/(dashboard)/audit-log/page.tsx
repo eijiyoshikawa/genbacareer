@@ -4,6 +4,7 @@ import { redirect } from "next/navigation"
 import Link from "next/link"
 import { History } from "lucide-react"
 import type { Metadata } from "next"
+import { parsePositiveInt } from "@/lib/utils"
 
 export const metadata: Metadata = {
   title: "監査ログ",
@@ -38,7 +39,7 @@ export default async function AdminAuditLogPage({
   if (role !== "admin") redirect("/login")
 
   const params = await searchParams
-  const page = Math.max(1, Number(params.page) || 1)
+  const page = parsePositiveInt(params.page, 1)
   const resourceType = params.resourceType
   const actorType = params.actorType
 

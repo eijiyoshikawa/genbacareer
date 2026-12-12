@@ -10,6 +10,7 @@
 import { type NextRequest } from "next/server"
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
+import { parsePositiveInt } from "@/lib/utils"
 
 export const dynamic = "force-dynamic"
 
@@ -36,7 +37,7 @@ export async function GET(request: NextRequest) {
   }
 
   const url = new URL(request.url)
-  const limit = Math.min(50, Math.max(1, Number(url.searchParams.get("limit") ?? "20")))
+  const limit = parsePositiveInt(url.searchParams.get("limit"), 20, 50)
 
   const applications = await prisma.application.findMany({
     where: { userId: session.user.id },

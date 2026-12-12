@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db"
 import { publishedArticleFilter } from "@/lib/articles"
 import { Newspaper, Search, ChevronRight } from "lucide-react"
 import { Pagination } from "@/components/pagination"
+import { parsePositiveInt } from "@/lib/utils"
 
 // 記事一覧は 30 分単位の更新で十分。
 export const revalidate = 1800
@@ -37,7 +38,7 @@ type Props = {
 
 export default async function JournalPage({ searchParams }: Props) {
   const params = await searchParams
-  const page = Math.max(1, Number(params.page ?? "1"))
+  const page = parsePositiveInt(params.page, 1)
   const categoryFilter = params.category ?? ""
 
   const where = {

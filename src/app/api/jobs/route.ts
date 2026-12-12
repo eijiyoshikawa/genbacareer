@@ -11,6 +11,7 @@ import {
 import { auth } from "@/lib/auth"
 import { GUEST_LIMIT } from "@/lib/guest-job-access"
 import { type NextRequest } from "next/server"
+import { parsePositiveInt } from "@/lib/utils"
 
 export async function GET(request: NextRequest) {
   // スクレイピング対策: 公開求人検索 API は 1 分 90 リクエスト / IP
@@ -32,11 +33,8 @@ export async function GET(request: NextRequest) {
   const employmentType = searchParams.get("employment_type")
   const salaryMin = searchParams.get("salary_min")
   const q = searchParams.get("q")
-  const rawPage = Math.max(1, Number(searchParams.get("page") ?? "1"))
-  const rawLimit = Math.min(
-    50,
-    Math.max(1, Number(searchParams.get("limit") ?? "20")),
-  )
+  const rawPage = parsePositiveInt(searchParams.get("page"), 1)
+  const rawLimit = parsePositiveInt(searchParams.get("limit"), 20, 50)
   const page = loggedIn ? rawPage : 1
   const limit = loggedIn ? rawLimit : Math.min(rawLimit, GUEST_LIMIT)
   const sort = searchParams.get("sort") ?? "published_at"

@@ -78,6 +78,21 @@ describe("ipMatches", () => {
     expect(ipMatches("2001:db8::1", "2001:db8::/32")).toBe(true)
     expect(ipMatches("2001:dead::1", "2001:db8::/32")).toBe(false)
   })
+
+  it("matches IPv6 CIDR by bitmask, not string prefix", () => {
+    expect(ipMatches("2001:db8:1::5", "2001:db8::/32")).toBe(true)
+    expect(ipMatches("2001:0db8:ffff::1", "2001:db8::/32")).toBe(true)
+    expect(ipMatches("2001:db9::1", "2001:db8::/32")).toBe(false)
+    expect(ipMatches("2001:db8:abcd::1", "2001:db8:ab00::/40")).toBe(true)
+    expect(ipMatches("2001:db8:ac00::1", "2001:db8:ab00::/40")).toBe(false)
+    expect(ipMatches("not-an-ip", "2001:db8::/32")).toBe(false)
+  })
+
+  it("matches single IPv6 address regardless of notation", () => {
+    expect(ipMatches("2001:db8:0:0:0:0:0:1", "2001:db8::1")).toBe(true)
+    expect(ipMatches("2001:DB8::1", "2001:db8::1")).toBe(true)
+    expect(ipMatches("2001:db8::2", "2001:db8::1")).toBe(false)
+  })
 })
 
 describe("isAdminAccessAllowed", () => {

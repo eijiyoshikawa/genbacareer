@@ -3,6 +3,7 @@ import Link from "next/link"
 import type { Metadata } from "next"
 import { Pagination } from "@/components/pagination"
 import { CATEGORY_LABELS, ARTICLE_CATEGORIES } from "@/lib/article-categories"
+import { parsePositiveInt } from "@/lib/utils"
 
 export const metadata: Metadata = {
   title: "記事管理",
@@ -21,7 +22,7 @@ export default async function AdminArticlesPage({
   searchParams: Promise<SP>
 }) {
   const params = await searchParams
-  const page = Math.max(1, Number(params.page) || 1)
+  const page = parsePositiveInt(params.page, 1)
   const query = params.q ?? ""
   const statusFilter = params.status ?? ""
   const categoryFilter = params.category ?? ""

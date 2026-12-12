@@ -5,6 +5,7 @@ import Link from "next/link"
 import { HiringFeeEditor } from "./hiring-fee-editor"
 import { HIRING_FEE_AMOUNT } from "@/lib/hiring-fee"
 import { HIRING_FEE_MIN, HIRING_FEE_MAX } from "@/lib/hiring-fee"
+import { parsePositiveInt } from "@/lib/utils"
 
 /**
  * 求人ごとの成果報酬単価管理ダッシュボード (admin 専用)。
@@ -32,7 +33,7 @@ export default async function HiringFeesAdminPage({
 
   const params = await searchParams
   const companyFilter = params.company?.trim() || ""
-  const page = Math.max(1, Number(params.page) || 1)
+  const page = parsePositiveInt(params.page, 1)
   const perPage = 50
 
   const where = {

@@ -6,6 +6,7 @@ import type { Metadata } from "next"
 import { ApplicationsBulkTable } from "@/components/company/applications-bulk-table"
 import { Pagination } from "@/components/pagination"
 import { Skeleton } from "@/components/ui/skeleton"
+import { parsePositiveInt } from "@/lib/utils"
 
 export const metadata: Metadata = {
   title: "応募者管理",
@@ -23,7 +24,7 @@ export default async function CompanyApplicationsPage({
   if (!companyId) redirect("/login")
 
   const params = await searchParams
-  const page = Math.max(1, Number(params.page) || 1)
+  const page = parsePositiveInt(params.page, 1)
   const statusFilter = params.status || "all"
 
   const baseQuery = statusFilter !== "all" ? `?status=${statusFilter}` : ""

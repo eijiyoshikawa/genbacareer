@@ -23,6 +23,7 @@ import { GUEST_LIMIT } from "@/lib/guest-job-access"
 import { logSearch } from "@/lib/search-log"
 import { trackEvent } from "@/lib/track"
 import type { Metadata } from "next"
+import { parsePositiveInt } from "@/lib/utils"
 
 type Props = {
   searchParams: Promise<Record<string, string | undefined>>
@@ -102,7 +103,7 @@ export default async function JobsPage({ searchParams }: Props) {
 
   // 未登録ユーザーには「お試し検索」として上位 GUEST_LIMIT 件のみ。
   // ページネーションも無効化し、`page` パラメータは無視する。
-  const rawPage = Math.max(1, Number(params.page ?? "1"))
+  const rawPage = parsePositiveInt(params.page, 1)
   const page = loggedIn ? rawPage : 1
   const limit = loggedIn ? 20 : GUEST_LIMIT
 

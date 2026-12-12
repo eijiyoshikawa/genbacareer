@@ -7,7 +7,7 @@
  * 例:
  *   ADMIN_IP_ALLOWLIST="203.0.113.10,198.51.100.0/24,2001:db8::/32"
  *
- * - IPv4 / IPv6 / CIDR 表記対応 (CIDR は単純なプレフィックスマッチ)
+ * - IPv4 / IPv6 / CIDR 表記対応
  * - 開発環境 (NODE_ENV !== "production") では loopback (127.0.0.1, ::1) を常に許可
  * - Vercel 経由の場合 `x-forwarded-for` 先頭がクライアント IP
  */
@@ -71,19 +71,67 @@ function ipv4MatchesCidr(ip: string, cidr: string): boolean {
  * クライアント IP が allowlist にマッチするか。
  *
  * - 単一 IP: 完全一致
- * - CIDR: ipv4MatchesCidr のみサポート (IPv6 CIDR は文字列前方一致で簡易対応)
+ * - CIDR: IPv4 / IPv6 ともにビットマスクで判定
  */
 export function ipMatches(clientIp: string, entry: string): boolean {
   if (entry === clientIp) return true
   if (entry.includes("/")) {
     // CIDR
     if (entry.includes(".")) return ipv4MatchesCidr(clientIp, entry)
-    // IPv6 CIDR は簡易対応: プレフィックス文字列マッチ
-    const [base] = entry.split("/")
-    if (!base) return false
-    return clientIp.toLowerCase().startsWith(base.toLowerCase())
+    return ipv6MatchesCidr(clientIp, entry)
+  }
+  // IPv6 は表記ゆれ (ゼロ省略 / 大文字) があるため正規化して比較
+  if (entry.includes(":") && clientIp.includes(":")) {
+    const a = ipv6ToBigInt(entry)
+    const b = ipv6ToBigInt(clientIp)
+    return a !== null && a === b
   }
   return false
+}
+
+/** IPv6 文字列を 128-bit BigInt に変換。失敗時は null。IPv4-mapped (::ffff:a.b.c.d) にも対応。 */
+function ipv6ToBigInt(ip: string): bigint | null {
+  let s = ip.toLowerCase().split("%")[0] ?? ""
+  // 末尾が IPv4 表記なら 2 グループの hex に変換
+  const v4 = s.match(/^(.*:)(\d+\.\d+\.\d+\.\d+)$/)
+  if (v4) {
+    const n = ipv4ToInt(v4[2])
+    if (n === null) return null
+    s = `${v4[1]}${(n >>> 16).toString(16)}:${(n & 0xffff).toString(16)}`
+  }
+  const halves = s.split("::")
+  if (halves.length > 2) return null
+  const head = halves[0] ? halves[0].split(":") : []
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(":") : []
+  let groups: string[]
+  if (halves.length === 2) {
+    const fill = 8 - head.length - tail.length
+    if (fill < 1) return null
+    groups = [...head, ...Array<string>(fill).fill("0"), ...tail]
+  } else {
+    groups = head
+  }
+  if (groups.length !== 8) return null
+  let n = BigInt(0)
+  for (const g of groups) {
+    if (!/^[0-9a-f]{1,4}$/.test(g)) return null
+    n = (n << BigInt(16)) + BigInt(parseInt(g, 16))
+  }
+  return n
+}
+
+/** IPv6 CIDR マッチ (例: "2001:db8::/32") */
+function ipv6MatchesCidr(ip: string, cidr: string): boolean {
+  const [base, maskStr] = cidr.split("/")
+  if (!base || !maskStr) return false
+  const mask = Number(maskStr)
+  if (!Number.isInteger(mask) || mask < 0 || mask > 128) return false
+  const ipN = ipv6ToBigInt(ip)
+  const baseN = ipv6ToBigInt(base)
+  if (ipN === null || baseN === null) return false
+  if (mask === 0) return true
+  const shift = BigInt(128 - mask)
+  return ipN >> shift === baseN >> shift
 }
 
 /**

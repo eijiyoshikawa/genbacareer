@@ -20,6 +20,7 @@ import {
   rateLimitResponse,
 } from "@/lib/rate-limit"
 import type { NextRequest } from "next/server"
+import { parsePositiveInt } from "@/lib/utils"
 
 export const dynamic = "force-dynamic"
 export const runtime = "nodejs"
@@ -34,7 +35,7 @@ export async function GET(request: NextRequest) {
   if (!rl.allowed) return rateLimitResponse(rl)
 
   const limitParam = request.nextUrl.searchParams.get("limit")
-  const limit = Math.min(12, Math.max(1, Number(limitParam ?? 6) || 6))
+  const limit = parsePositiveInt(limitParam, 6, 12)
 
   const session = await auth().catch(() => null)
   const userId = session?.user?.id ?? null

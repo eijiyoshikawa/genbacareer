@@ -10,6 +10,7 @@ import {
   type PlanType,
 } from "@/lib/plans"
 import type { Metadata } from "next"
+import { parsePositiveInt } from "@/lib/utils"
 
 export const metadata: Metadata = {
   title: "課金履歴",
@@ -27,7 +28,7 @@ export default async function CompanyBillingPage({
   if (!companyId) redirect("/login")
 
   const params = await searchParams
-  const page = Math.max(1, Number(params.page) || 1)
+  const page = parsePositiveInt(params.page, 1)
   const perPage = 20
 
   const [events, total, summaryData, companyJobs, company] = await Promise.all([
