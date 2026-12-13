@@ -11,6 +11,11 @@
 const OG_TEXT_REPLACEMENTS: Record<string, string> = {
   "≪": "《",
   "≫": "》",
+  // 二重矢印は Noto Sans Symbols / Symbols 2 のどちらにも無く 400 になる
+  // (本番で「⇔」が失敗した)。一重矢印は取得できるので置き換える。
+  "⇐": "←",
+  "⇒": "→",
+  "⇔": "↔",
 }
 
 // Decorative symbol blocks that 400 on dynamic font fetch:
@@ -19,13 +24,13 @@ const OG_TEXT_REPLACEMENTS: Record<string, string> = {
 //  - Misc Symbols + Dingbats       U+2600–U+27BF (★ ☆ ♪ ☀ ✓ ✶ ❤ …)
 //  - Misc Symbols and Arrows       U+2B00–U+2BFF (⬛ ⭐ …)
 //  - Emoji variation selectors     U+FE00–U+FE0F
-// NOTE: Arrows (U+2190–21FF), enclosed numbers (①…), and CJK brackets (【】《》)
+// NOTE: Single arrows (← → ↑ ↓ ↔), enclosed numbers (①…), and CJK brackets (【】《》)
 // are intentionally NOT dropped — they carry meaning and are font-covered.
 const OG_DROP_RANGES = /[─-◿☀-➿⬀-⯿︀-️]/g
 
 export function sanitizeOgText(text: string): string {
   return text
-    .replace(/[≪≫]/g, (ch) => OG_TEXT_REPLACEMENTS[ch] ?? ch)
+    .replace(/[≪≫⇐⇒⇔]/g, (ch) => OG_TEXT_REPLACEMENTS[ch] ?? ch)
     .replace(OG_DROP_RANGES, "")
     // truncate() が絵文字 (サロゲートペア) の途中で切ると孤立サロゲートが残り、
     // 動的フォント取得が 400 になる。u フラグ下ではペアになっていないものだけに一致する。

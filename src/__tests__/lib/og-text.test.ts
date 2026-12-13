@@ -21,4 +21,10 @@ describe("sanitizeOgText", () => {
   it("truncate で分断された孤立サロゲートを除去する", () => {
     expect(sanitizeOgText("重機オペレーター\ud83c")).toBe("重機オペレーター")
   })
+
+  it("フォントの無い二重矢印を一重矢印に置き換える", () => {
+    expect(sanitizeOgText("日勤⇔夜勤 交代制")).toBe("日勤↔夜勤 交代制")
+    expect(sanitizeOgText("未経験⇒正社員登用")).toBe("未経験→正社員登用")
+    expect(sanitizeOgText("A⇐B")).toBe("A←B")
+  })
 })
