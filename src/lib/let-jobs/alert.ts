@@ -81,7 +81,7 @@ export function classifyLetImport(run: LetImportRun): LetImportOutcome | null {
   if (stats.invalid > 0) {
     return {
       ok: false,
-      reason: `人事システムの求人 ${stats.invalid} 件を読み取れませんでした（掲載終了の反映を止めています）`,
+      reason: `人事システムの求人 ${stats.invalid} 件を読み取れませんでした（読めない求人は掲載終了にせず残しています）`,
     }
   }
   const skippedTotal = Object.values(stats.skipped).reduce((s, n) => s + n, 0)
