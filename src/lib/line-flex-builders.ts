@@ -14,6 +14,7 @@ import type {
   FlexBox,
   FlexComponent,
 } from "./line-messaging"
+import { formatManYen } from "@/lib/man-yen"
 
 const SITE_URL = process.env.NEXT_PUBLIC_BASE_URL ?? "https://www.genbacareer.jp"
 
@@ -66,20 +67,13 @@ function formatSalary(
   type: string | null
 ): string {
   if (!min) return "応相談"
+  // 日給を「月給」と表示していた (日給 15,000 円が「月給 2万円〜」になる)
   const unit =
-    type === "hourly"
-      ? "時給"
-      : type === "daily"
-        ? "日給"
-        : type === "annual"
-          ? "年収"
-          : "月給"
-  // 時給・日給は 1 円単位で見せる (日給 12,500 円が「1万円」に丸まらないように)。
-  // 万単位も小数 1 桁まで残す (月給 25.5 万円が「26万」にならないように)。
+    type === "hourly" ? "時給" : type === "daily" ? "日給" : type === "annual" ? "年収" : "月給"
+  // 時給・日給は万円表記にしない
+  const useManYen = type !== "hourly" && type !== "daily"
   const fmt = (n: number) =>
-    type !== "hourly" && type !== "daily" && n >= 10000
-      ? `${Number((n / 10000).toFixed(1))}万`
-      : `${n.toLocaleString()}`
+    useManYen && n >= 10000 ? `${formatManYen(n)}万` : `${n.toLocaleString()}`
   if (min && max) return `${unit} ${fmt(min)}〜${fmt(max)}円`
   return `${unit} ${fmt(min)}円〜`
 }

@@ -67,7 +67,11 @@ export async function GET(request: NextRequest) {
     ...(employmentType && { employmentType }),
     ...(Number.isFinite(salaryMinNum) &&
       salaryMinNum > 0 &&
-      salaryMinNum <= 2_000_000_000 && { salaryMin: { gte: salaryMinNum } }),
+      salaryMinNum <= 2_000_000_000 && {
+        salaryMin: { gte: salaryMinNum },
+        // 月給の金額として比べる。年収・時給・日給の求人を数値だけで混ぜない
+        AND: [{ OR: [{ salaryType: "monthly" }, { salaryType: null }] }],
+      }),
     ...(q && {
       OR: [
         { title: { contains: q, mode: "insensitive" as const } },

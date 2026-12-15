@@ -17,9 +17,13 @@
  *   予定を作る前に、googleCalendarEventId に「作成中」の印を条件付き更新で書き込み、
  *   書き込めた 1 つだけが作成する。作成した側は、作成中に保存された内容を取りこぼさ
  *   ないよう、作成後にもう一度だけ最新の内容に合わせ直す。
+ *
+ * 選考が終わった応募 (不採用・取り消し) は、面接日時が残っていても予定を消す。
+ * 以前は不採用にしても予定と招待が残り、不採用の求職者が面接に来てしまう恐れがあった。
  */
 
 import { prisma } from "@/lib/db"
+import { isPlaceholderEmail } from "@/lib/email"
 import {
   createCalendarEvent,
   deleteCalendarEvent,
@@ -90,10 +94,12 @@ function hasCompany(app: LoadedApplication): app is SyncTarget {
 }
 
 function buildEventInput(app: SyncTarget, start: Date): CalendarEventInput {
-  const candidateName = app.user.name ?? app.user.email ?? "求職者"
+  // LINE ログイン・退会済みの仮アドレスは招待しても届かない (企業の Google にバウンスが返る)
+  const email = app.user.email && !isPlaceholderEmail(app.user.email) ? app.user.email : null
+  const candidateName = app.user.name ?? email ?? "求職者"
   const descLines: string[] = [
     `求職者: ${candidateName}`,
-    app.user.email ? `Email: ${app.user.email}` : "",
+    email ? `Email: ${email}` : "",
     `求人: ${app.job.title}`,
     app.interviewUrl ? `オンライン面接 URL: ${app.interviewUrl}` : "",
     `応募詳細: https://www.genbacareer.jp/company/applications/${app.id}`,
@@ -109,10 +115,10 @@ function buildEventInput(app: SyncTarget, start: Date): CalendarEventInput {
     // deleted+<id>@deleted.local でバウンスする) や、通知設定でメールを OFF に
     // している人は招待しない (企業側カレンダーの予定としては残す)。
     attendees:
-      app.user.email &&
+      email &&
       app.user.status === "active" &&
       parsePrefs(app.user.notificationPrefs).emailEnabled
-        ? [app.user.email]
+        ? [email]
         : undefined,
   }
 }

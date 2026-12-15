@@ -79,6 +79,13 @@ export function fiscalYearStart(asOf: string, startMonth = DEFAULT_FY_START_MONT
   return `${year}-${String(startMonth).padStart(2, "0")}`
 }
 
+/** "YYYY-MM-DD" が暦の上で実在する日か (2026-13-01 や 2026-02-31 を弾く) */
+function isRealDate(s: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false
+  const d = new Date(`${s}T00:00:00Z`)
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s
+}
+
 /** クエリ (asOf / fyStart) を読む。おかしな値は既定に戻す */
 export function resolvePeriod(
   params: URLSearchParams,
@@ -86,10 +93,10 @@ export function resolvePeriod(
   startMonth = Number(process.env.FISCAL_YEAR_START_MONTH) || DEFAULT_FY_START_MONTH
 ): { asOf: string; fyStart: string } {
   const asOfParam = params.get("asOf")
-  const asOf = asOfParam && /^\d{4}-\d{2}-\d{2}$/.test(asOfParam) ? asOfParam : todayJst(now)
+  const asOf = asOfParam && isRealDate(asOfParam) ? asOfParam : todayJst(now)
   const fyParam = params.get("fyStart")
   const fyStart =
-    fyParam && /^\d{4}-\d{2}$/.test(fyParam) && fyParam <= asOf.slice(0, 7)
+    fyParam && /^\d{4}-(0[1-9]|1[0-2])$/.test(fyParam) && fyParam <= asOf.slice(0, 7)
       ? fyParam
       : fiscalYearStart(asOf, startMonth)
   return { asOf, fyStart }
