@@ -15,6 +15,7 @@
  */
 
 import { runArticleRewrite } from "@/lib/article-rewrite"
+import { parsePositiveInt } from "@/lib/utils"
 
 export const dynamic = "force-dynamic"
 export const runtime = "nodejs"
@@ -30,7 +31,7 @@ async function handler(request: Request) {
   const url = new URL(request.url)
   const dryRun = url.searchParams.get("dryRun") === "1"
   const limitParam = url.searchParams.get("limit")
-  const limit = limitParam ? Math.max(1, Math.min(10, Number(limitParam))) : undefined
+  const limit = limitParam ? parsePositiveInt(limitParam, 1, 10) : undefined
 
   const startedAt = Date.now()
   try {
