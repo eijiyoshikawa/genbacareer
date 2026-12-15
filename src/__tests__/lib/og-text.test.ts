@@ -13,6 +13,13 @@ describe("sanitizeOgText", () => {
     expect(sanitizeOgText("★☆未経験OK★☆ ◆◇ 月給30万")).toBe("未経験OK 月給30万")
   })
 
+  it("取得できない二重矢印は単線矢印に置き換え、その他の特殊矢印は落とす", () => {
+    expect(sanitizeOgText("大阪⇔京都 送迎あり")).toBe("大阪↔京都 送迎あり")
+    expect(sanitizeOgText("見習い⇒職長")).toBe("見習い→職長")
+    expect(sanitizeOgText("⇦戻る ↻更新")).toBe("←戻る 更新")
+    expect(sanitizeOgText("経験者→優遇 ↑昇給")).toBe("経験者→優遇 ↑昇給")
+  })
+
   it("通常の日本語・【】・全角記号・絵文字はそのまま残す", () => {
     const s = "【正社員】施工管理（東京都）月給30万円〜／賞与あり！🏠"
     expect(sanitizeOgText(s)).toBe(s)
