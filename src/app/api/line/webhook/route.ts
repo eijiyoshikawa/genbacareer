@@ -128,6 +128,20 @@ const MAX_PHONE_CANDIDATES_PER_MESSAGE = 2
 const MAX_EMAIL_CANDIDATES_PER_MESSAGE = 1
 
 /**
+ * 電話番号を国内表記の数字だけに寄せる (+81 90-1234-5678 → 09012345678)。
+ * 自動紐付けで「番号全体が一致するか」を比べるのに使う。
+ */
+function toNationalPhone(raw: string): string {
+  const digits = raw.normalize("NFKC").replace(/\D/g, "")
+  // "+81 (0)90-..." のように国番号の後に 0 を残した書き方
+  if (digits.startsWith("810") && digits.length >= 12) return digits.slice(2)
+  if (digits.startsWith("81") && (digits.length === 11 || digits.length === 12)) {
+    return `0${digits.slice(2)}`
+  }
+  return digits
+}
+
+/**
  * 入力テキストから電話番号 or メールを抽出し、直近 N 日以内の未 bind lead と
  * マッチさせて lineUserId を結合する。
  *
@@ -192,17 +206,29 @@ async function tryAutoBind(
         ],
       },
       orderBy: { createdAt: "desc" },
-      take: 1,
+      // 末尾 8 桁の一致は別人 (090-1234-5678 と 080-1234-5678 など) も拾うため、
+      // 少し多めに取ってから下で番号全体が一致するものだけに絞る。
+      take: 20,
       select: {
         id: true,
         name: true,
+        phone: true,
+        email: true,
         job: { select: { title: true } },
       },
     })
     .catch(() => [])
 
-  if (candidates.length === 0) return null
-  const lead = candidates[0]
+  const fullPhones = new Set(
+    phoneCandidates.map(toNationalPhone).filter((p) => p.length >= 10)
+  )
+  const emailsLower = new Set(emailCandidates.map((e) => e.toLowerCase()))
+  const lead = candidates.find(
+    (c) =>
+      fullPhones.has(toNationalPhone(c.phone)) ||
+      emailsLower.has(c.email.toLowerCase())
+  )
+  if (!lead) return null
 
   // この LINE アカウントが配信停止を希望済みか。停止の記録はフォロワー用の行にしか
   // 無いことがあり、下でその行を消すと記録ごと失われて、紐付けた応募の行

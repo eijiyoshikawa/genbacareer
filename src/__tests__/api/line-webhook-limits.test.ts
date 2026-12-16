@@ -12,7 +12,8 @@ import type { NextRequest } from "next/server"
 const mocks = vi.hoisted(() => ({
   generateAiReply: vi.fn(async () => "AI の返信"),
   replyMessage: vi.fn(async () => undefined),
-  lineLeadFindMany: vi.fn(async () => []),
+  lineLeadFindMany: vi.fn(async (): Promise<unknown[]> => []),
+  lineLeadUpdate: vi.fn(async () => ({})),
 }))
 
 vi.mock("@/lib/line-messaging", () => ({
@@ -35,6 +36,7 @@ vi.mock("@/lib/db", () => ({
       updateMany: vi.fn(async () => ({ count: 0 })),
       deleteMany: vi.fn(async () => ({ count: 0 })),
       create: vi.fn(async () => ({})),
+      update: mocks.lineLeadUpdate,
     },
   },
 }))
@@ -133,5 +135,26 @@ describe("POST /api/line/webhook の回数制限", () => {
     ][]
     // 電話 2 件 × 表記 2 通り + メール 1 件
     expect(calls[0][0].where.OR).toHaveLength(5)
+  })
+
+  it("末尾 8 桁だけ同じ別人の番号 (090 と 080) の応募には紐付けない", async () => {
+    mocks.lineLeadUpdate.mockClear()
+    mocks.lineLeadFindMany.mockResolvedValueOnce([
+      { id: "lead-b", name: "別人", phone: "080-1234-5678", email: "b@example.com", job: null },
+    ])
+    await POST(textEvent("090-1234-5678", "U-autobind-other"))
+    expect(mocks.lineLeadUpdate).not.toHaveBeenCalled()
+  })
+
+  it("番号全体が一致する応募には +81 表記でも紐付ける", async () => {
+    mocks.lineLeadUpdate.mockClear()
+    mocks.lineLeadFindMany.mockResolvedValueOnce([
+      { id: "lead-b", name: "別人", phone: "080-1234-5678", email: "b@example.com", job: null },
+      { id: "lead-a", name: "本人", phone: "090-1234-5678", email: "a@example.com", job: null },
+    ])
+    await POST(textEvent("+81 90-1234-5678", "U-autobind-self"))
+    expect(mocks.lineLeadUpdate).toHaveBeenCalledTimes(1)
+    const arg = (mocks.lineLeadUpdate.mock.calls as unknown as [{ where: { id: string } }][])[0][0]
+    expect(arg.where.id).toBe("lead-a")
   })
 })
