@@ -17,6 +17,7 @@
  */
 
 import { prisma } from "@/lib/db"
+import { revalidateAfterJobChange } from "@/lib/revalidate-public"
 import { rescreenActiveJobs } from "@/lib/crawler/rescreen"
 
 export const maxDuration = 600
@@ -38,6 +39,8 @@ export async function GET(request: Request) {
     console.info(
       `[cron/rescreen-jobs] scanned=${stats.scanned} closed=${stats.closed} recategorized=${stats.recategorized} finished=${stats.finished} (${stats.durationMs}ms)`
     )
+    // ホーム (ISR 24h) に、建設外として掲載終了した求人が残らないようにする
+    if (stats.closed > 0 || stats.recategorized > 0) revalidateAfterJobChange()
     return Response.json({
       success: true,
       ...stats,

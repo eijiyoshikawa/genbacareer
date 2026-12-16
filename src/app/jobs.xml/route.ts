@@ -28,6 +28,7 @@
  * パフォーマンス: 直接掲載企業の active 求人のみなので、最大でも数千件想定。
  */
 
+import { CONSTRUCTION_CATEGORY_VALUES } from "@/lib/categories"
 import { prisma } from "@/lib/db"
 import { LET_AGENCY_COMPANY_ID } from "@/lib/let-agency"
 import {
@@ -62,6 +63,10 @@ export async function GET(request: NextRequest) {
         source: "direct",
         // 紹介求人 (LET の人材紹介が扱う求人) は企業名を載せていないため、外部配信しない
         companyId: { not: LET_AGENCY_COMPANY_ID },
+        // 建設業界特化のため建設 8 職種以外は配信しない。説明文が空の求人は
+        // 各媒体の品質要件を満たさないので除外 (/feed/indeed.xml と同じ条件)
+        category: { in: [...CONSTRUCTION_CATEGORY_VALUES] },
+        NOT: { description: null },
         company: {
           // 課金プランかつ active
           OR: [
