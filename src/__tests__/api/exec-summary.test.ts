@@ -129,6 +129,17 @@ describe("GET /api/exec-summary の中身", () => {
     expect(prisma.job.count.mock.calls[0][0].where).toMatchObject({ companyId: LET_AGENCY_COMPANY_ID })
   })
 
+  it("LINE は友だち追加・配信停止だけの行 (follower) を応募に数えない", async () => {
+    await GET(req(KEY))
+    const sqls = prisma.$queryRaw.mock.calls.map((call: unknown[]) =>
+      (call[0] as { strings: string[] }).strings.join("?")
+    )
+    const lineSql = sqls.find((s: string) => s.includes(`"line_leads"`))
+    const siteSql = sqls.find((s: string) => s.includes(`"applications"`))
+    expect(lineSql).toContain(`x."status" <> 'follower'`)
+    expect(siteSql).not.toContain("follower")
+  })
+
   it("応募者の個人情報や紹介先の企業名の列を読まない", async () => {
     await GET(req(KEY))
     for (const call of prisma.$queryRaw.mock.calls) {

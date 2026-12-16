@@ -213,6 +213,10 @@ async function countByMonth(
   toExclusive: string
 ): Promise<CountRow[]> {
   const t = Prisma.raw(`"${table}"`)
+  // line_leads には「友だち追加だけ」「配信停止」「LINE ログイン連携」で作られる
+  // status='follower' の行も入る。これらは応募ではないので数えない。
+  const onlyApplications =
+    table === "line_leads" ? Prisma.sql`AND x."status" <> 'follower'` : Prisma.empty
   return prisma.$queryRaw<CountRow[]>(Prisma.sql`
     SELECT to_char(x."created_at" AT TIME ZONE 'Asia/Tokyo', 'YYYY-MM') AS month,
            count(*)::int AS total,
@@ -221,6 +225,7 @@ async function countByMonth(
       LEFT JOIN "jobs" j ON j."id" = x."job_id"
      WHERE x."created_at" >= (${from}::timestamp AT TIME ZONE 'Asia/Tokyo')
        AND x."created_at" < (${toExclusive}::timestamp AT TIME ZONE 'Asia/Tokyo')
+       ${onlyApplications}
      GROUP BY 1
   `)
 }
