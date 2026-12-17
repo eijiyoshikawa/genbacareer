@@ -10,6 +10,7 @@
  */
 
 import { auth } from "@/lib/auth"
+import { isSeekerSession } from "@/lib/seeker-session"
 import { prisma, isDbUnderPressure } from "@/lib/db"
 import { getSessionIdIfExists } from "@/lib/session-id"
 import { recordJobView, extractUtmFromUrl } from "@/lib/tracking"
@@ -57,7 +58,13 @@ export async function POST(
   }
 
   const session = await auth().catch(() => null)
-  const userId = session?.user?.id ?? null
+  // 企業担当者・運営の閲覧は数えない。以前は company_users の id / "admin" を
+  // job_views.user_id (users への外部キー) に入れようとして記録が毎回失敗し、
+  // ポイント付与も存在しない users を相手に空振りしていた。
+  if (session?.user && !isSeekerSession(session)) {
+    return Response.json({ ok: true })
+  }
+  const userId = isSeekerSession(session) ? session.user.id : null
   const sessionId = await getSessionIdIfExists().catch(() => null)
 
   const ua = request.headers.get("user-agent") ?? null

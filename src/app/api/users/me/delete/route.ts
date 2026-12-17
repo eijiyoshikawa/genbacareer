@@ -14,6 +14,7 @@
  */
 
 import { auth } from "@/lib/auth"
+import { isSeekerSession } from "@/lib/seeker-session"
 import { prisma } from "@/lib/db"
 import { Prisma } from "@prisma/client"
 import { logAudit } from "@/lib/audit-log"
@@ -44,7 +45,7 @@ export async function POST(request: Request) {
   if (!rl.allowed) return rateLimitResponse(rl)
 
   const session = await auth().catch(() => null)
-  if (!session?.user?.id) {
+  if (!isSeekerSession(session)) {
     return Response.json({ error: "ログインが必要です" }, { status: 401 })
   }
   const userId = session.user.id

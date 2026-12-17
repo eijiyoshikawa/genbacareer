@@ -15,6 +15,7 @@
 
 import { after } from "next/server"
 import { auth } from "@/lib/auth"
+import { isSeekerSession } from "@/lib/seeker-session"
 import { prisma } from "@/lib/db"
 import { syncApplicationToCalendar } from "@/lib/application-calendar-sync"
 
@@ -29,7 +30,7 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const session = await auth().catch(() => null)
-  if (!session?.user?.id) {
+  if (!isSeekerSession(session)) {
     return Response.json({ error: "ログインが必要です" }, { status: 401 })
   }
   const userId = session.user.id

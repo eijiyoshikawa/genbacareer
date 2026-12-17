@@ -8,6 +8,7 @@
 
 import { type NextRequest } from "next/server"
 import { auth } from "@/lib/auth"
+import { isSeekerSession } from "@/lib/seeker-session"
 import { prisma } from "@/lib/db"
 import { trackEvent } from "@/lib/track"
 
@@ -18,7 +19,7 @@ export async function POST(
   { params }: { params: Promise<{ jobId: string }> }
 ) {
   const session = await auth()
-  if (!session?.user?.id) {
+  if (!isSeekerSession(session)) {
     return Response.json({ error: "ログインが必要です" }, { status: 401 })
   }
   // 「気になる」は求職者だけ。企業ユーザーの id は users に無く、外部キー違反で 500 になっていた
@@ -66,7 +67,7 @@ export async function DELETE(
   { params }: { params: Promise<{ jobId: string }> }
 ) {
   const session = await auth()
-  if (!session?.user?.id) {
+  if (!isSeekerSession(session)) {
     return Response.json({ error: "ログインが必要です" }, { status: 401 })
   }
   const { jobId } = await params

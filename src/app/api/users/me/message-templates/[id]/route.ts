@@ -6,6 +6,7 @@
 import { type NextRequest } from "next/server"
 import { z } from "zod"
 import { auth } from "@/lib/auth"
+import { isSeekerSession } from "@/lib/seeker-session"
 import { prisma } from "@/lib/db"
 
 export const dynamic = "force-dynamic"
@@ -18,7 +19,7 @@ const updateSchema = z.object({
 
 async function requireOwner(id: string) {
   const session = await auth()
-  if (!session?.user?.id) {
+  if (!isSeekerSession(session)) {
     return { error: "ログインが必要です", status: 401 as const }
   }
   const item = await prisma.applicationMessageTemplate
