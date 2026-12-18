@@ -112,6 +112,10 @@ function buildWhere(params: HwListJobsParams) {
   if (params.prefecture) where.prefecture = params.prefecture
   if (params.minSalary !== undefined && params.minSalary > 0) {
     where.salaryMin = { gte: params.minSalary }
+    // 検索フォームは「最低月給」。給与形態で絞らないと年収 350 万円の求人が
+    // 「月給 30 万円以上」に混ざる (/jobs の月給検索と同じ扱い)。q の OR と
+    // ぶつからないよう AND に入れる
+    where.AND = [{ OR: [{ salaryType: "monthly" }, { salaryType: null }] }]
   }
   if (params.q) {
     where.OR = [
