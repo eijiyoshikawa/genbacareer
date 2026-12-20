@@ -21,4 +21,16 @@ describe("sanitizeOgText", () => {
   it("truncate で分断された孤立サロゲートを除去する", () => {
     expect(sanitizeOgText("重機オペレーター\ud83c")).toBe("重機オペレーター")
   })
+
+  it("本番で 400 になった二重矢印・数学記号を取得できる字形に置き換える", () => {
+    expect(sanitizeOgText("日勤⇔夜勤")).toBe("日勤↔夜勤")
+    expect(sanitizeOgText("未経験⇒正社員登用")).toBe("未経験→正社員登用")
+    expect(sanitizeOgText("月給≧25万円 年収≒400万")).toBe("月給≥25万円 年収≈400万")
+    expect(sanitizeOgText("室温25℃")).toBe("室温25°C")
+  })
+
+  it("基本の矢印は残し、置き換え先の無い矢印は除去する", () => {
+    expect(sanitizeOgText("→←↑↓↔↕")).toBe("→←↑↓↔↕")
+    expect(sanitizeOgText("↻日払い⇶")).toBe("日払い")
+  })
 })
