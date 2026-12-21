@@ -1,3 +1,4 @@
+import Link from "next/link"
 import type { Metadata } from "next"
 
 export const metadata: Metadata = {
@@ -169,11 +170,11 @@ export default function PrivacyPage() {
           <ul className="mt-2 list-disc space-y-1 pl-6">
             <li>
               <strong>データの一括ダウンロード</strong>: ログイン後{" "}
-              <span className="font-mono text-sm">/mypage/settings</span> →「個人データのダウンロード」より JSON 形式で取得可能（個人情報保護法 第 33 条）
+              <Link href="/mypage/settings" className="text-primary-600 underline">アカウント設定</Link> →「個人データのダウンロード」より JSON 形式で取得可能（個人情報保護法 第 33 条）
             </li>
             <li>
               <strong>削除請求</strong>:{" "}
-              <span className="font-mono text-sm">/mypage/settings</span> →「退会する」から手続き可能。30 日以内にすべての個人データを削除します
+              <Link href="/mypage/settings" className="text-primary-600 underline">アカウント設定</Link> →「退会する」から手続き可能。30 日以内にすべての個人データを削除します
             </li>
             <li>
               <strong>その他の請求</strong>: 本ポリシー末尾の問い合わせ先までご連絡ください。本人確認のうえ、合理的な範囲で速やかに対応します

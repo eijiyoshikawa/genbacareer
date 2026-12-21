@@ -129,8 +129,10 @@ export function ContactForm() {
 
       {/*
         Honeypot — 画面外に配置し、bot のみが埋める想定。
-        通常ユーザは無視できるが、aria-hidden + tabIndex=-1 で
-        スクリーンリーダ / キーボードも無視する。
+        aria-hidden + tabIndex=-1 でスクリーンリーダ / キーボードも無視する。
+        name / ラベルに "website" を使うと、ブラウザやパスワード管理ツールが
+        会社の URL を自動入力し、本物の問い合わせが迷惑メール扱いになるため、
+        自動入力の対象にならない名前にしている。
       */}
       <div
         aria-hidden="true"
@@ -143,12 +145,16 @@ export function ContactForm() {
         }}
       >
         <label>
-          Website (この欄は触らないでください)
+          この欄は入力しないでください
           <input
             type="text"
-            name="website"
+            name="gc_leave_blank"
             tabIndex={-1}
             autoComplete="off"
+            data-1p-ignore
+            data-bwignore
+            data-lpignore="true"
+            data-form-type="other"
             value={form.website}
             onChange={(e) => update("website", e.target.value)}
           />

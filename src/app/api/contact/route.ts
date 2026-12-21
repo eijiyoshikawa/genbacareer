@@ -19,7 +19,7 @@ const schema = z.object({
   email: z.string().email("有効なメールアドレスを入力してください"),
   subject: z.string().min(1, "件名を入力してください").max(200),
   message: z.string().min(1, "お問い合わせ内容を入力してください").max(5000),
-  // Honeypot — bot のみが埋める想定。値があれば silent reject
+  // Honeypot — bot のみが埋める想定。値があれば件名に印を付けて転送する
   website: z.string().max(200).optional(),
 })
 
@@ -49,12 +49,12 @@ export async function POST(request: NextRequest) {
     return Response.json({ error: firstError }, { status: 400 })
   }
 
-  // Honeypot 反応: bot からの送信は silent reject (200 を返してログ記録)
-  if (parsed.data.website && parsed.data.website.length > 0) {
-    console.info(
-      `[contact] honeypot triggered ip=${getClientIp(request)} email=${parsed.data.email}`
-    )
-    return Response.json({ ok: true, message: "送信しました" })
+  // Honeypot 反応: 破棄はせず、件名に印を付けて届ける。以前は「送信しました」と
+  // 返して捨てていたため、自動入力で欄が埋まった本物の問い合わせが、送信者にも
+  // 運営にも気づかれないまま失われていた (送信量は上のレート制限で抑える)。
+  const suspicious = !!parsed.data.website
+  if (suspicious) {
+    console.info("[contact] honeypot triggered; forwarding as suspected spam")
   }
 
   const { name, email, subject, message } = parsed.data
@@ -71,7 +71,7 @@ export async function POST(request: NextRequest) {
       // 返信が送信元 (システムの送信アドレス) へ向かい、問い合わせ者に届かなかった。
       // 返信ボタンで問い合わせ者へ返せるようにする。件名の改行はヘッダーに入れない。
       replyTo: email,
-      subject: `[ゲンバキャリア お問い合わせ] ${subject.replace(/[\r\n]+/g, " ")}`,
+      subject: `${suspicious ? "[迷惑メールの疑い] " : ""}[ゲンバキャリア お問い合わせ] ${subject.replace(/[\r\n]+/g, " ")}`,
       html: `
         <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto;">
           <h2>お問い合わせを受信しました</h2>
