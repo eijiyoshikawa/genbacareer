@@ -73,7 +73,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     }の${company.name}が募集中の求人一覧。`
 
   return {
-    title,
+    // サイト名は title に含めてあるので、layout の template で二重に付けさせない
+    title: { absolute: title },
     description,
     alternates: { canonical: `/companies/${id}` },
     openGraph: {

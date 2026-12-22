@@ -42,7 +42,7 @@ const loadArticle = cache((slug: string) =>
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params
   const article = await loadArticle(slug).catch(() => undefined)
-  if (article === undefined) return { title: "ゲンバキャリア マガジン" }
+  if (article === undefined) return { title: { absolute: "ゲンバキャリア マガジン" } }
   if (!article) return { title: "記事が見つかりません" }
 
   const description =
