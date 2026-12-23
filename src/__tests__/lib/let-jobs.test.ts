@@ -153,6 +153,19 @@ describe("紹介求人: 人事システムの求人を写す", () => {
     expect(skipped).toEqual({ ok: false, letJobId: LET_ID, reason: "not_construction" })
   })
 
+  it("警備の求人（交通誘導を含む）は取り込まない。仕事内容に交通誘導がある建設の求人は載せる", () => {
+    const c = (major: string | null, detail: string | null, title: string, description: string | null = null) =>
+      mapLetCategory({ jobCategoryMajor: major, jobCategoryDetail: detail, title, description })
+    // 本番で「土木」として最上位に載っていた求人
+    expect(c("技能工・職人", "その他", "【未経験OK/奈良県】警備スタッフ（交通誘導）", "道路工事の現場での車両・歩行者の誘導")).toBeNull()
+    expect(c("技能工・職人", "土工", "交通誘導警備員")).toBeNull()
+    expect(c("その他", "その他", "工事現場の警備員")).toBeNull()
+    // 建設の求人
+    expect(c("技能工・職人", "土工", "土木作業員", "掘削、舗装、交通誘導など")).toBe("civil")
+    expect(c("施工管理", "建築施工管理", "施工管理（警備会社の社屋新築）")).toBe("management")
+    expect(c("技能工・職人", "電気工", "機械警備の配線工事スタッフ")).toBe("electrical")
+  })
+
   it("都道府県が空・47 都道府県以外の求人は取り込まない", () => {
     expect(mapLetJob(parse({ prefecture: null }))).toMatchObject({ ok: false, reason: "no_prefecture" })
     expect(mapLetJob(parse({ prefecture: "関西" }))).toMatchObject({ ok: false, reason: "no_prefecture" })

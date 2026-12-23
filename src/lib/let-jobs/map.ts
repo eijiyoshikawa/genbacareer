@@ -183,10 +183,30 @@ export function isBeautyJob(job: { jobCategoryDetail: string | null; title: stri
   return false
 }
 
+// ------------------------------------------------------------------ 警備の求人を除く
+
+/** 警備の仕事を表す言葉。「警備会社の社屋の新築工事」のような建設の求人を巻き込まないよう、職の形で見る */
+const SECURITY_ROLE =
+  /警備(?:員|士|スタッフ|職|業務|の仕事|のお仕事)|(?:施設|雑踏|交通|巡回|常駐|機械|誘導|列車見張)警備|交通誘導|ガードマン/
+/** 警備の設備をつくる仕事 (機械警備の配線工事など) は建設の求人 */
+const SECURITY_EQUIPMENT_WORK = /工事|施工管理|電気工|配線|設計/
+
+/**
+ * 警備の求人か。交通誘導警備は工事現場に立つ仕事でも警備業で、建設業ではない
+ * (ハローワーク求人の取り込み import-batch.ts と同じ扱い)。
+ * 建設の求人の仕事内容にも「交通誘導」は普通に出てくるため、タイトルと職種だけで見る。
+ */
+export function isSecurityJob(job: { jobCategoryDetail: string | null; title: string }): boolean {
+  const head = [job.title, job.jobCategoryDetail].filter(Boolean).join(" ")
+  if (!SECURITY_ROLE.test(head)) return false
+  // 「工事現場の警備員」は警備の仕事。場所を表す「工事現場」は工事の仕事と数えない
+  return !SECURITY_EQUIPMENT_WORK.test(head.replace(/(?:工事|施工)現場/g, ""))
+}
+
 /**
  * 人事システムの職種 (大分類・詳細) を、ゲンバキャリアの建設 8 職種のどれかにする。
  * 営業・事務・その他は、求人のタイトルと仕事内容から推定し、建設の職種に当たらなければ null (取り込まない)。
- * 美容・理容の求人は、職種の登録にかかわらず null (取り込まない)。
+ * 美容・理容の求人と警備の求人は、職種の登録にかかわらず null (取り込まない)。
  */
 export function mapLetCategory(job: {
   jobCategoryMajor: string | null
@@ -194,7 +214,7 @@ export function mapLetCategory(job: {
   title: string
   description: string | null
 }): ConstructionCategoryValue | null {
-  if (isBeautyJob(job)) return null
+  if (isBeautyJob(job) || isSecurityJob(job)) return null
   const byDetail = job.jobCategoryDetail ? DETAIL_TO_CATEGORY[job.jobCategoryDetail] : undefined
   if (byDetail) return byDetail
   const byMajor = job.jobCategoryMajor ? MAJOR_TO_CATEGORY[job.jobCategoryMajor] : undefined
