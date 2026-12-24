@@ -2,6 +2,8 @@
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
+import { AdminErrorNotice } from "@/components/admin/admin-error-notice"
+import { describeHttpFailure } from "@/lib/admin-errors"
 
 type Props = {
   companyId: string
@@ -31,7 +33,7 @@ export function CompanyApprovalActions({
       })
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
-        setError(data.error ?? "操作に失敗しました")
+        setError(describeHttpFailure(res.status, data))
         return
       }
       router.refresh()
@@ -46,9 +48,7 @@ export function CompanyApprovalActions({
   return (
     <div className="mt-4 space-y-3">
       {error && (
-        <div className="bg-red-50 p-3 text-sm text-red-600">
-          {error}
-        </div>
+        <AdminErrorNotice error={error} compact />
       )}
 
       {showRejectForm ? (

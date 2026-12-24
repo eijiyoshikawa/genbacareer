@@ -3,6 +3,8 @@
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { Hash, Layers, Loader2 } from "lucide-react"
+import { AdminErrorNotice } from "@/components/admin/admin-error-notice"
+import { describeHttpFailure } from "@/lib/admin-errors"
 
 interface BackfillResult {
   processed: number
@@ -24,7 +26,8 @@ export function SyncMaintenanceRunner() {
     try {
       const res = await fetch("/api/admin/dedupe/backfill", { method: "POST" })
       if (!res.ok) {
-        setError("バックフィル失敗")
+        const body = await res.json().catch(() => ({}))
+        setError(`バックフィル失敗: ${describeHttpFailure(res.status, body)}`)
         return
       }
       const data = (await res.json()) as BackfillResult
@@ -43,7 +46,8 @@ export function SyncMaintenanceRunner() {
     try {
       const res = await fetch("/api/admin/dedupe/merge", { method: "POST" })
       if (!res.ok) {
-        setError("マージ失敗")
+        const body = await res.json().catch(() => ({}))
+        setError(`マージ失敗: ${describeHttpFailure(res.status, body)}`)
         return
       }
       const data = (await res.json()) as MergeResult
@@ -95,7 +99,7 @@ export function SyncMaintenanceRunner() {
         Tip: 先に「dedupeKey backfill」を全 active 求人に当ててから、「重複マージ」を実行してください。
         重複と判定された求人は status=closed + dedupedTo に代表 id がセットされます。
       </p>
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <AdminErrorNotice error={error} compact />}
       {history.length > 0 && (
         <ul className="border-t pt-2 text-xs text-gray-600 space-y-1">
           {history.map((h, i) => (

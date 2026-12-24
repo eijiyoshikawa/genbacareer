@@ -2,6 +2,8 @@
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
+import { AdminErrorNotice } from "@/components/admin/admin-error-notice"
+import { describeHttpFailure } from "@/lib/admin-errors"
 
 /**
  * 求人を不適切としてクローズするボタン。
@@ -25,13 +27,13 @@ export function CloseJobButton({ jobId }: { jobId: string }) {
       })
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
-        throw new Error(data.error ?? `HTTP ${res.status}`)
+        throw new Error(describeHttpFailure(res.status, data))
       }
       setDone(true)
       // 一覧を再取得
       router.refresh()
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(e instanceof Error ? e.message : "通信エラーが発生しました")
     } finally {
       setBusy(false)
     }
@@ -46,7 +48,7 @@ export function CloseJobButton({ jobId }: { jobId: string }) {
   }
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-col items-start gap-2">
       <button
         type="button"
         onClick={handleClose}
@@ -55,7 +57,7 @@ export function CloseJobButton({ jobId }: { jobId: string }) {
       >
         {busy ? "処理中..." : "不適切でクローズ"}
       </button>
-      {error && <span className="text-xs text-red-600">{error}</span>}
+      {error && <AdminErrorNotice error={error} compact className="max-w-sm text-xs" />}
     </div>
   )
 }

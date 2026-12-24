@@ -11,6 +11,13 @@ import { prisma } from "@/lib/db"
 import type { Metadata } from "next"
 import { RefreshCw, Layers } from "lucide-react"
 import { SyncMaintenanceRunner } from "./maintenance-runner"
+import { AdminErrorNotice } from "@/components/admin/admin-error-notice"
+import { getAdminError } from "@/lib/admin-errors"
+import {
+  ALERT_AFTER_CONSECUTIVE_FAILURES,
+  LET_JOBS_CHECKPOINT_SOURCE,
+  parseAlertState,
+} from "@/lib/let-jobs/alert"
 
 export const dynamic = "force-dynamic"
 
@@ -38,6 +45,9 @@ export default async function CrawlerSyncPage() {
     })),
   ])
 
+  const letRow = checkpoints.find((c) => c.source === LET_JOBS_CHECKPOINT_SOURCE)
+  const letFails = letRow ? parseAlertState(letRow).consecutiveFailures : 0
+
   return (
     <div className="space-y-6">
       <header>
@@ -50,6 +60,15 @@ export default async function CrawlerSyncPage() {
         </p>
       </header>
 
+      {letFails >= ALERT_AFTER_CONSECUTIVE_FAILURES && (
+        <div>
+          <p className="mb-2 text-sm font-bold text-red-700">
+            紹介求人（let-jobs）の取り込みが {letFails} 回続けて失敗しています
+          </p>
+          <AdminErrorNotice entry={getAdminError("letjobs-failing")} />
+        </div>
+      )}
+
       {/* 7.2 同期チェックポイント一覧 */}
       <section className="border bg-white p-5 shadow-sm">
         <h2 className="text-sm font-bold text-gray-900 mb-3">
@@ -60,7 +79,8 @@ export default async function CrawlerSyncPage() {
             まだチェックポイントが記録されていません。次のクローラ実行から記録されます。
           </p>
         ) : (
-          <table className="w-full text-sm">
+          <div className="overflow-x-auto">
+          <table className="w-full min-w-[560px] text-sm">
             <thead className="border-b">
               <tr className="text-left text-xs font-bold text-gray-600">
                 <th className="py-2 pr-3">ソース</th>
@@ -100,6 +120,7 @@ export default async function CrawlerSyncPage() {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </section>
 

@@ -2,6 +2,8 @@
 
 import { useState } from "react"
 import { Bot, Play, Loader2 } from "lucide-react"
+import { AdminErrorNotice } from "@/components/admin/admin-error-notice"
+import { describeHttpFailure } from "@/lib/admin-errors"
 
 const PREFECTURES = [
   { code: "13", name: "東京都" },
@@ -70,10 +72,10 @@ export default function AdminCrawlerPage() {
         }),
       })
 
-      const data = await res.json()
+      const data = await res.json().catch(() => ({}))
 
       if (!res.ok) {
-        setResult({ success: false, error: data.error ?? "エラーが発生しました" })
+        setResult({ success: false, error: describeHttpFailure(res.status, data) })
       } else {
         setResult({ success: true, stats: data.stats })
       }
@@ -264,7 +266,7 @@ export default function AdminCrawlerPage() {
                 </dl>
               </div>
             ) : (
-              <p className="text-sm text-red-600">{result.error}</p>
+              <AdminErrorNotice error={result.error} compact />
             )}
           </div>
         )}

@@ -5,14 +5,22 @@ import {
   BookOpen,
   ArrowRight,
   FileText,
+  LifeBuoy,
 } from "lucide-react"
 
 export const metadata: Metadata = {
-  title: "編集・運用ドキュメント",
+  title: "マニュアル・運用ドキュメント",
   robots: { index: false, follow: false },
 }
 
 const DOCS = [
+  {
+    href: "/admin/docs/manual",
+    title: "管理画面マニュアル（使い方・エラー一覧）",
+    desc: "画面ごとの使い方と、エラーが出たときの直し方。エラーの案内からもここへ飛びます。",
+    icon: LifeBuoy,
+    badge: "困ったら",
+  },
   {
     href: "/admin/docs/article-guidelines",
     title: "記事執筆ガイドライン",
@@ -29,7 +37,7 @@ export default async function AdminDocsIndexPage() {
       <header className="mb-6">
         <h1 className="flex items-center gap-2 text-2xl font-bold text-gray-900">
           <BookOpen className="h-6 w-6 text-primary-600" />
-          編集・運用ドキュメント
+          マニュアル・運用ドキュメント
         </h1>
         <p className="mt-1 text-sm text-gray-600">
           ゲンバキャリアの編集部 / 運用メンバー向けの内部マニュアル集です。
