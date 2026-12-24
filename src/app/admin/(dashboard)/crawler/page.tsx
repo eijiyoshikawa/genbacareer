@@ -5,31 +5,12 @@ import { Bot, Play, Loader2 } from "lucide-react"
 import { AdminErrorNotice } from "@/components/admin/admin-error-notice"
 import { describeHttpFailure } from "@/lib/admin-errors"
 
-const PREFECTURES = [
-  { code: "13", name: "東京都" },
-  { code: "27", name: "大阪府" },
-  { code: "14", name: "神奈川県" },
-  { code: "23", name: "愛知県" },
-  { code: "40", name: "福岡県" },
-  { code: "01", name: "北海道" },
-  { code: "04", name: "宮城県" },
-  { code: "11", name: "埼玉県" },
-  { code: "12", name: "千葉県" },
-  { code: "26", name: "京都府" },
-  { code: "28", name: "兵庫県" },
-  { code: "34", name: "広島県" },
-]
-
-const CATEGORIES = [
-  { value: "construction", label: "建築・躯体" },
-  { value: "civil", label: "土木" },
-  { value: "electrical", label: "電気・設備" },
-  { value: "interior", label: "内装・仕上げ" },
-  { value: "demolition", label: "解体・産廃" },
-  { value: "driver", label: "ドライバー・重機" },
-  { value: "management", label: "施工管理" },
-  { value: "survey", label: "測量・設計" },
-  { value: "", label: "全職種" },
+/** 取得する件数の上限。公式 API は都道府県・職種で絞れないため件数で区切る */
+const MAX_JOB_OPTIONS = [
+  { value: "100", label: "100 件（お試し）" },
+  { value: "500", label: "500 件" },
+  { value: "1000", label: "1,000 件" },
+  { value: "all", label: "全件（時間がかかります）" },
 ]
 
 interface ImportResult {
@@ -47,9 +28,7 @@ interface ImportResult {
 }
 
 export default function AdminCrawlerPage() {
-  const [prefecture, setPrefecture] = useState("13")
-  const [category, setCategory] = useState("driver")
-  const [maxPages, setMaxPages] = useState("3")
+  const [maxJobs, setMaxJobs] = useState("100")
   const [dryRun, setDryRun] = useState(true)
   const [closeOrphans, setCloseOrphans] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -64,11 +43,10 @@ export default function AdminCrawlerPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          prefecture,
-          category: category || undefined,
-          maxPages: Number(maxPages),
+          maxJobs: maxJobs === "all" ? undefined : Number(maxJobs),
           dryRun,
-          closeOrphans,
+          // 件数を絞った取得では使えない（API も拒否する）
+          closeOrphans: maxJobs === "all" && closeOrphans,
         }),
       })
 
@@ -110,51 +88,24 @@ export default function AdminCrawlerPage() {
 
         <div className="mt-6 grid gap-4 sm:grid-cols-2">
           <div>
-            <label className="block text-sm font-medium text-gray-700">
-              都道府県
+            <label htmlFor="crawler-max-jobs" className="block text-sm font-medium text-gray-700">
+              取得する件数の上限
             </label>
             <select
-              value={prefecture}
-              onChange={(e) => setPrefecture(e.target.value)}
+              id="crawler-max-jobs"
+              value={maxJobs}
+              onChange={(e) => setMaxJobs(e.target.value)}
               className="mt-1 block w-full border px-3 py-2 text-sm"
             >
-              {PREFECTURES.map((p) => (
-                <option key={p.code} value={p.code}>
-                  {p.name}
+              {MAX_JOB_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
                 </option>
               ))}
             </select>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700">
-              職種カテゴリ
-            </label>
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              className="mt-1 block w-full border px-3 py-2 text-sm"
-            >
-              {CATEGORIES.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700">
-              最大取得ページ数
-            </label>
-            <input
-              type="number"
-              min={1}
-              max={20}
-              value={maxPages}
-              onChange={(e) => setMaxPages(e.target.value)}
-              className="mt-1 block w-full border px-3 py-2 text-sm"
-            />
+            <p className="mt-1 text-xs text-gray-500">
+              ハローワークの公式 API は都道府県・職種で絞り込めません。建設業の 9 職種に当てはまらない求人は取り込み時に除きます。
+            </p>
           </div>
 
           <div className="flex items-end">
@@ -175,7 +126,8 @@ export default function AdminCrawlerPage() {
             <label className="flex items-start gap-2">
               <input
                 type="checkbox"
-                checked={closeOrphans}
+                checked={maxJobs === "all" && closeOrphans}
+                disabled={maxJobs !== "all"}
                 onChange={(e) => setCloseOrphans(e.target.checked)}
                 className="mt-0.5 h-4 w-4 border-amber-400 text-amber-600"
               />
@@ -186,7 +138,7 @@ export default function AdminCrawlerPage() {
                   <code className="mx-1 bg-amber-100 px-1">
                     status=closed
                   </code>
-                  に書き換わります。週次 fullSweep など全件取得時のみ使用してください。
+                  に書き換わります。件数の上限が「全件」のときだけ選べます。
                 </span>
               </span>
             </label>

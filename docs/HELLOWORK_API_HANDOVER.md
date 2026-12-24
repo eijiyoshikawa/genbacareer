@@ -76,7 +76,7 @@
 | `HELLOWORK_API_BASE` | API ベース URL（省略可、デフォルト `https://teikyo.hellowork.mhlw.go.jp/teikyo/api/2.0`） | - |
 | `CRON_SECRET` | Cron エンドポイント Bearer 認証 | Sensitive |
 | `DATABASE_URL` | Supabase Postgres 接続文字列 | Sensitive |
-| `ADMIN_API_KEY` | `/api/admin/hellowork/import` 用（手動投入時のみ） | Sensitive |
+| `ADMIN_API_KEY` | `/api/admin/hellowork/import` をスクリプトから呼ぶとき用（管理画面からはログインで動くので不要） | Sensitive |
 
 `Sensitive` マーク付きは **保存後に値を再表示できない**。値を変える場合は Delete & Add で上書き＋ Redeploy が必要。
 
@@ -101,7 +101,7 @@ DATABASE_URL=<Supabase 接続文字列>  ← .env から自動読み込み or �
 | `src/lib/crawler/import-batch.ts` | Prisma への upsert 処理 |
 | `src/lib/crawler/rotation-planner.ts` | 全国 36 万件取り込み用ローテーション計画（planNextRotation / recordBatchResult / syncDataIds） |
 | `src/app/api/cron/hellowork-import/route.ts` | Cron エンドポイント（CRON_SECRET 認証、ローテーション対応） |
-| `src/app/api/admin/hellowork/import/route.ts` | 管理者向け手動投入（ADMIN_API_KEY 認証） |
+| `src/app/api/admin/hellowork/import/route.ts` | 管理者向け手動投入（ADMIN_API_KEY の Bearer、または管理画面 `/admin/crawler` から管理者ログインのセッション） |
 | `src/app/api/admin/hellowork/progress/route.ts` | 進捗確認・sync・reset（ADMIN_API_KEY 認証） |
 | `src/lib/jobs-api/endpoints.ts` | `/hw-jobs` ページ用の DB 取得層（旧 connector 互換 API） |
 | `src/app/hw-jobs/page.tsx` | HelloWork 求人専用ページ |

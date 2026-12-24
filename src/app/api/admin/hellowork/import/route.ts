@@ -6,7 +6,11 @@
  * 厚生労働省「ハローワーク求人・求職情報提供サービス」の公式 API から求人を取得し、
  * データベースにインポートするバッチ処理を起動するエンドポイント。
  *
- * 認証: 環境変数 ADMIN_API_KEY による API キー認証 (Bearer)。
+ * 認証: 次のどちらかで通る。
+ *   - 環境変数 ADMIN_API_KEY による API キー認証 (Bearer)。スクリプト・定期実行向け
+ *   - 管理者 (role=admin) としてログインしているセッション。管理画面 /admin/crawler の
+ *     「手動実行」向け。ブラウザに ADMIN_API_KEY を渡さないための経路で、別サイトからの
+ *     送信を防ぐため Origin が自サイトと違う POST は拒否する。
  * HelloWork API 認証情報は HELLOWORK_API_USER / HELLOWORK_API_PASS から読み込む。
  *
  * リクエストボディ:
@@ -25,6 +29,7 @@
  */
 
 import { type NextRequest } from "next/server"
+import { auth } from "@/lib/auth"
 import { fetchAllJobs } from "@/lib/crawler/hellowork"
 import { importHelloworkJobs } from "@/lib/crawler/import-batch"
 
@@ -32,17 +37,48 @@ import { importHelloworkJobs } from "@/lib/crawler/import-batch"
 // 認証
 // ========================================
 
-function authenticateAdmin(request: NextRequest): boolean {
+function hasValidApiKey(request: NextRequest): boolean {
+  const authHeader = request.headers.get("authorization")
+  if (!authHeader) return false
   const apiKey = process.env.ADMIN_API_KEY
   if (!apiKey) {
     console.error("[admin/hellowork/import] ADMIN_API_KEY が未設定です")
     return false
   }
-  const authHeader = request.headers.get("authorization")
-  if (!authHeader) return false
   const [scheme, token] = authHeader.split(" ")
   if (scheme?.toLowerCase() !== "bearer") return false
   return token === apiKey
+}
+
+/** Origin が無い (同一オリジンの古いブラウザ等) か、自サイトと同じなら true */
+function isSameOriginRequest(request: NextRequest): boolean {
+  const origin = request.headers.get("origin")
+  if (!origin) return request.headers.get("sec-fetch-site") !== "cross-site"
+  try {
+    return new URL(origin).host === new URL(request.url).host
+  } catch {
+    return false
+  }
+}
+
+type AuthResult = { ok: true } | { ok: false; status: 401 | 403; error: string }
+
+const API_KEY_ERROR =
+  "認証に失敗しました。有効な API キーを Authorization ヘッダーに設定してください。"
+
+async function authenticateAdmin(request: NextRequest): Promise<AuthResult> {
+  if (hasValidApiKey(request)) return { ok: true }
+
+  const session = await auth()
+  if (!session?.user) return { ok: false, status: 401, error: API_KEY_ERROR }
+  const role = (session.user as { role?: string }).role
+  if (role !== "admin") {
+    return { ok: false, status: 403, error: "権限がありません" }
+  }
+  if (!isSameOriginRequest(request)) {
+    return { ok: false, status: 403, error: "権限がありません (別サイトからの送信)" }
+  }
+  return { ok: true }
 }
 
 // ========================================
@@ -91,14 +127,11 @@ function validateRequestBody(
 // ========================================
 
 export async function POST(request: NextRequest) {
-  if (!authenticateAdmin(request)) {
+  const authResult = await authenticateAdmin(request)
+  if (!authResult.ok) {
     return Response.json(
-      {
-        success: false,
-        error:
-          "認証に失敗しました。有効な API キーを Authorization ヘッダーに設定してください。",
-      },
-      { status: 401 }
+      { success: false, error: authResult.error },
+      { status: authResult.status }
     )
   }
 
