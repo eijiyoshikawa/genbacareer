@@ -33,6 +33,9 @@ import { auth } from "@/lib/auth"
 import { fetchAllJobs } from "@/lib/crawler/hellowork"
 import { importHelloworkJobs } from "@/lib/crawler/import-batch"
 
+// 1,000 件の取り込みに約 2 分かかる。既定の 300 秒では「1,000 件」でも余裕が少ない
+export const maxDuration = 600
+
 // ========================================
 // 認証
 // ========================================
@@ -181,6 +184,19 @@ export async function POST(request: NextRequest) {
     console.info(
       `[admin/hellowork/import] API 取得完了: ${crawlResult.jobs.length} 件`
     )
+
+    // 「全件」でも 1 データ ID あたりのページ数には上限がある。打ち切られた結果で
+    // closeOrphans を実行すると、取得しなかっただけの掲載中の求人まで閉じてしまう。
+    if (closeOrphans && crawlResult.truncated) {
+      return Response.json(
+        {
+          success: false,
+          error:
+            "取得が上限で打ち切られ、全件を取得できていないため、closeOrphans は実行しませんでした。closeOrphans を OFF にしてやり直してください (DB は変更していません)",
+        },
+        { status: 400 }
+      )
+    }
 
     const stats = await importHelloworkJobs(crawlResult.jobs, {
       dryRun,

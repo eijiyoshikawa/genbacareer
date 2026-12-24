@@ -131,6 +131,8 @@ export interface CrawlResult {
   currentPage: number
   totalPages: number
   crawledAt: Date
+  /** 件数・ページ数の上限で打ち切り、まだ続きがあるかもしれないとき true (fetchAllJobs のみ) */
+  truncated?: boolean
 }
 
 // ========================================
@@ -631,6 +633,7 @@ export async function fetchAllJobs(
   try {
     const dataIds = await fetchKyujinIdList(token)
     const allJobs: HelloworkJobData[] = []
+    let truncated = false
 
     outer: for (const dataId of dataIds) {
       for (let page = 1; page <= maxPagesPerDataId; page++) {
@@ -639,8 +642,11 @@ export async function fetchAllJobs(
         allJobs.push(...jobs)
         if (allJobs.length >= maxJobs) {
           allJobs.length = maxJobs
+          truncated = true
           break outer
         }
+        // 上限ページまで埋まっていた = その先を取っていない
+        if (page === maxPagesPerDataId) truncated = true
       }
     }
 
@@ -650,6 +656,7 @@ export async function fetchAllJobs(
       currentPage: 1,
       totalPages: 1,
       crawledAt: new Date(),
+      truncated,
     }
   } finally {
     try {

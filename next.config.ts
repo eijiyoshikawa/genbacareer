@@ -1,6 +1,11 @@
 import type { NextConfig } from "next";
+import { canonicalBaseUrl } from "./src/lib/canonical-base-url";
 import { withSentryConfig } from "@sentry/nextjs";
 import bundleAnalyzer from "@next/bundle-analyzer";
+
+// 値がビルドに埋め込まれる前に www ありへ揃える (理由は canonical-base-url.ts)
+const baseUrl = canonicalBaseUrl(process.env.NEXT_PUBLIC_BASE_URL)
+if (baseUrl) process.env.NEXT_PUBLIC_BASE_URL = baseUrl
 
 const withBundleAnalyzer = bundleAnalyzer({
   enabled: process.env.ANALYZE === "true",

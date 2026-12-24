@@ -141,3 +141,22 @@ describe("POST /api/admin/hellowork/import の認証", () => {
     expect(mocks.fetchAllJobs).not.toHaveBeenCalled()
   })
 })
+
+describe("closeOrphans の安全装置", () => {
+  const auth = { Authorization: `Bearer ${API_KEY}` }
+  const body = { dryRun: false, closeOrphans: true }
+
+  it("取得が上限で打ち切られていたら、取り込まずに 400 を返す", async () => {
+    mocks.fetchAllJobs.mockResolvedValue({ jobs: [], totalCount: 0, truncated: true })
+    const res = await POST(post(auth, body))
+    expect(res.status).toBe(400)
+    expect(mocks.importHelloworkJobs).not.toHaveBeenCalled()
+  })
+
+  it("最後まで取得できていれば実行する", async () => {
+    mocks.fetchAllJobs.mockResolvedValue({ jobs: [], totalCount: 0, truncated: false })
+    const res = await POST(post(auth, body))
+    expect(res.status).toBe(200)
+    expect(mocks.importHelloworkJobs).toHaveBeenCalledWith([], body)
+  })
+})

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import {
+  fetchAllJobs,
   fetchKyujinByDataId,
   parseEmploymentType,
   splitPrefectureCity,
@@ -123,5 +124,50 @@ describe("fetchKyujinByDataId", () => {
     await expect(
       fetchKyujinByDataId("dummy-token", "M100", 1)
     ).rejects.toThrow(/500/)
+  })
+})
+
+describe("fetchAllJobs の打ち切り検知", () => {
+  const PAGE =
+    "<root><kyujin><data><kjno>27010-00000001</kjno><kjmei>大工</kjmei></data></kyujin></root>"
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  async function run(lastPage: number, maxPagesPerDataId: number) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.endsWith("/getToken")) {
+          return new Response("<root><token>test-token-0123456789</token></root>")
+        }
+        if (url.endsWith("/kyujin")) {
+          return new Response("<root><data><data_id>M100</data_id></data></root>")
+        }
+        const page = Number(/\/kyujin\/M100\/(\d+)$/.exec(url)?.[1] ?? 0)
+        if (page > lastPage) return new Response("", { status: 404 })
+        return new Response(PAGE)
+      })
+    )
+    const p = fetchAllJobs({ id: "x", pass: "y" }, { maxPagesPerDataId })
+    await vi.runAllTimersAsync()
+    return p
+  }
+
+  it("上限ページまで埋まっていたら truncated=true", async () => {
+    const r = await run(5, 2)
+    expect(r.jobs).toHaveLength(2)
+    expect(r.truncated).toBe(true)
+  })
+
+  it("上限の手前で終わりに達したら truncated=false", async () => {
+    const r = await run(1, 2)
+    expect(r.jobs).toHaveLength(1)
+    expect(r.truncated).toBe(false)
   })
 })
