@@ -132,7 +132,7 @@ export const MANUAL_SCREENS: ManualScreen[] = [
     ],
     notes: [
       "建設業の 9 職種に当てはまらない求人は取り込みません（スキップとして数えます）",
-      "手動の取り込みには管理用の鍵が要ります。「取り込みの実行に必要な鍵が無い」と出たら、開発担当に依頼してください",
+      "手動の取り込みは管理者としてログインしていれば実行できます（鍵の入力は要りません）。「取り込みを実行できる人だと確認できなかった」と出たら、ログインし直してからやり直してください",
     ],
     errors: ["crawler-api", "crawler-credentials", "crawler-orphans", "crawler-api-key", "timeout"],
   },
