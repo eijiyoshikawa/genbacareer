@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest"
-import { jobToHwJob, type HwJobRow } from "@/lib/jobs-api/endpoints"
+import { buildWhere, jobToHwJob, type HwJobRow } from "@/lib/jobs-api/endpoints"
+import { CONSTRUCTION_CATEGORY_VALUES } from "@/lib/categories"
 
 /**
  * jobToHwJob は HelloWork 求人詳細/一覧 API (公開エンドポイント) の JSON-LD
@@ -35,5 +36,18 @@ describe("jobToHwJob", () => {
   it("falls back to null when receivedDate is not set", () => {
     const result = jobToHwJob(job({ receivedDate: null }))
     expect(result.dates.receivedAt).toBeNull()
+  })
+})
+
+describe("buildWhere", () => {
+  it("建設 8 職種以外の求人を /hw-jobs に出さない", () => {
+    const where = buildWhere({ q: "とび", minSalary: 200000 })
+    expect(where).toMatchObject({
+      source: "hellowork",
+      status: "active",
+      category: { in: [...CONSTRUCTION_CATEGORY_VALUES] },
+    })
+    expect(where.OR).toBeDefined()
+    expect(where.AND).toBeDefined()
   })
 })

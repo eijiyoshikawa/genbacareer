@@ -179,9 +179,11 @@ const RANGE_SEP = "(?:〜|～|~|から|-|－)"
 // 金額 1 つ分。「250,000円」「25万円」「1.2万円」「20万5千円」「20万5,000円」「9千円」を読む。
 // 以前は数字の直後の「万」「千」を読まず、「月給25万円」を 25 円、「日給1.2万円」を 1 円としていた。
 // グループ: 1=数値 / 2=万 / 3=万の後ろの端数 / 4=端数の千 / 5=千 / 6=円
-// 端数は「万」の直後に続き、後ろが「円」のときだけ読む（「25万 3ヶ月は試用期間」の 3 を端数にしない）。
+// 端数は「万」の直後に続き、後ろが「千」か「円」のときだけ読む（「25万 3ヶ月は試用期間」の 3 を
+// 端数にしない）。以前は「円」のときだけ読んでいたため、円を省いた「日給1万2千～1万5千円」で
+// 「2千」が読めずにマッチがそこで切れ、下限 1 万・上限なしとして取り込まれていた。
 const AMOUNT =
-  "([\\d,，]+(?:\\.\\d+)?)\\s*(?:(万)(?:([\\d,，]+)(千)?(?=\\s*円))?|(千))?\\s*(円)?"
+  "([\\d,，]+(?:\\.\\d+)?)\\s*(?:(万)(?:([\\d,，]+)(?:(千)|(?=\\s*円)))?|(千))?\\s*(円)?"
 const AMOUNT_GROUPS = 6
 
 function wageRangePattern(label: "月給" | "時給" | "日給"): RegExp {
@@ -296,6 +298,19 @@ function lowerBound(lower: ParsedAmount, upper: ParsedAmount | null): number {
   return scaled <= upper.yen ? scaled : lower.yen
 }
 
+// 単位も「円」も無い数字の直後にこれらが続くなら、金額ではなく年・日付・人数など。
+const NON_WAGE_SUFFIX = /^[\s　]*(?:年|月|日|歳|才|名|人|時|分|回|ヶ|ヵ|ケ|カ月|か月|件|%|％)/
+
+/**
+ * レンジの「上限」として読んだ数字が、実は別の文の数字かどうか。
+ * 「時給1,200円 - 2024年4月入社」「時給1,200円から 2024年…」の 2024 を上限にしない。
+ */
+function isNonWageNumber(upper: ParsedAmount, m: RegExpMatchArray, text: string): boolean {
+  if (!upper.bare) return false
+  const end = (m.index ?? 0) + m[0].length
+  return NON_WAGE_SUFFIX.test(text.slice(end))
+}
+
 function matchSalary(
   text: string,
   pattern: RegExp,
@@ -310,7 +325,8 @@ function matchSalary(
     if (min < MIN_PLAUSIBLE_WAGE[type]) continue
     // 下限より小さい「上限」は金額ではない（「月給200,000円から 3ヶ月は試用期間」の 3 など）。
     // つなぎに「から」を認めたぶん後続の数字を拾いやすくなるため、ここで落とす。
-    const max = upper && upper.yen >= min ? upper.yen : null
+    const max =
+      upper && upper.yen >= min && !isNonWageNumber(upper, m, text) ? upper.yen : null
     return { min, max, type }
   }
   return null

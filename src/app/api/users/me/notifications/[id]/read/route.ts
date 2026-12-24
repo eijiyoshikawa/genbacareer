@@ -5,6 +5,7 @@
 
 import { type NextRequest } from "next/server"
 import { auth } from "@/lib/auth"
+import { isSeekerSession } from "@/lib/seeker-session"
 import { prisma } from "@/lib/db"
 
 export const dynamic = "force-dynamic"
@@ -14,7 +15,7 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const session = await auth()
-  if (!session?.user?.id) {
+  if (!isSeekerSession(session)) {
     return Response.json({ error: "ログインが必要です" }, { status: 401 })
   }
 

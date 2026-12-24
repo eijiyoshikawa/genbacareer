@@ -44,7 +44,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const description = `全国の${cat.label}求人を職種ごとにご紹介。給与・勤務地・雇用形態など詳細条件で検索できます。建設業特化の求人サイト「ゲンバキャリア」。`
 
   return {
-    title,
+    // サイト名は title に含めてあるので、layout の template で二重に付けさせない
+    title: { absolute: title },
     description,
     alternates: { canonical: `/categories/${category}` },
     openGraph: { title, description },

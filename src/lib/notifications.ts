@@ -46,9 +46,13 @@ export async function createNotification(input: {
   linkUrl?: string | null
   linkLabel?: string
   refId?: string | null
-}): Promise<void> {
+}): Promise<boolean> {
+  // 戻り値: 受信箱に記録できた、または LINE で届けられたなら true。
+  // false のとき呼び出し側 (新着アラート cron など) は「通知済み」の記録を進めない
+  // (進めると、一時的な DB 障害で作成に失敗した新着が二度と通知されない)。
   // inbox 行は通知設定に関わらず常に作成 (ユーザーが履歴を後から見られるように)
   let createdId: string | null = null
+  let pushed = false
   try {
     const row = await prisma.notification.create({
       data: {
@@ -78,7 +82,7 @@ export async function createNotification(input: {
   const prefs = parsePrefs(user?.notificationPrefs)
 
   // 静音時間帯ならプッシュ系をスキップ (inbox には残る)
-  if (isInQuietHours(prefs)) return
+  if (isInQuietHours(prefs)) return createdId !== null
 
   // 即時配信は今ここで LINE Push。daily/weekly は line-digest cron がまとめて送る。
   // linePushedAt は「送信成功」の記録として使う（digest 側の再送判定にも使うため、
@@ -98,6 +102,7 @@ export async function createNotification(input: {
       kind: input.type,
     })
       .then((result) => {
+        if (result === "sent") pushed = true
         if (result === "sent" && createdId) {
           return prisma.notification
             .update({
@@ -113,6 +118,7 @@ export async function createNotification(input: {
         )
       })
   }
+  return createdId !== null || pushed
 }
 
 /**

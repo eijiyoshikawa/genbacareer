@@ -167,10 +167,19 @@ export async function POST(request: NextRequest) {
       await notifyNewLead(newLeadPayload).catch(() => {})
     })
   } catch (e) {
-    // line_leads テーブル未作成などのケースは ensure-schema が走れば次回成功する。
-    // この場合でも LINE 遷移は妨げず、ユーザー体験を優先する。
     console.error(
       `[line-lead] DB insert failed: ${e instanceof Error ? e.message : e}`
+    )
+  }
+
+  // lead を保存できなかった場合は成功扱いにしない。LINE に送る定型文には
+  // 氏名・電話・メールが入らないため、「ご入力ありがとうございます」と出して
+  // LINE へ進めると連絡先が失われ、運営への通知も飛ばない。
+  // フォームは入力を保持したまま再送できる (liff-lead と同じ扱い)。
+  if (!leadId) {
+    return Response.json(
+      { error: "送信に失敗しました。時間をおいてもう一度お試しください。" },
+      { status: 503 }
     )
   }
 
@@ -186,19 +195,17 @@ export async function POST(request: NextRequest) {
   const recommendedJobs = await findRelatedJobs(job.id, 3).catch(() => [])
 
   // 13.4 独自イベントトラッキング
-  if (leadId) {
-    void trackEvent({
-      name: "apply_submit",
-      sessionId,
-      payload: {
-        jobId: job.id,
-        leadId,
-        category: job.category,
-        prefecture: job.prefecture,
-        utmSource: utm.source,
-      },
-    })
-  }
+  void trackEvent({
+    name: "apply_submit",
+    sessionId,
+    payload: {
+      jobId: job.id,
+      leadId,
+      category: job.category,
+      prefecture: job.prefecture,
+      utmSource: utm.source,
+    },
+  })
 
   return Response.json({
     success: true,

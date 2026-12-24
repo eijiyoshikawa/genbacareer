@@ -9,6 +9,7 @@
  */
 
 import { auth } from "@/lib/auth"
+import { isSeekerSession } from "@/lib/seeker-session"
 import { prisma } from "@/lib/db"
 import {
   uploadUserAvatar,
@@ -18,7 +19,7 @@ import {
 
 export async function POST(request: Request) {
   const session = await auth().catch(() => null)
-  if (!session?.user?.id) {
+  if (!isSeekerSession(session)) {
     return Response.json({ error: "ログインが必要です" }, { status: 401 })
   }
 
@@ -70,7 +71,7 @@ export async function POST(request: Request) {
 
 export async function DELETE() {
   const session = await auth().catch(() => null)
-  if (!session?.user?.id) {
+  if (!isSeekerSession(session)) {
     return Response.json({ error: "ログインが必要です" }, { status: 401 })
   }
 

@@ -9,6 +9,7 @@ import { type NextRequest } from "next/server"
 import { z } from "zod"
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
+import { isSeekerSession } from "@/lib/seeker-session"
 import {
   checkRateLimit,
   getClientIp,
@@ -63,6 +64,17 @@ export async function POST(
     return Response.json({ error: "企業が見つかりません" }, { status: 404 })
   }
 
+  const session = await auth().catch(() => null)
+  // 自社の口コミを社員アカウントから投稿させない (サクラ投稿の防止)。
+  // レート制限より前に判定し、断った投稿で同じ IP の 1 日 1 件の枠を使わせない
+  const sessionCompanyId = (session?.user as { companyId?: string } | undefined)?.companyId
+  if (sessionCompanyId && sessionCompanyId === companyId) {
+    return Response.json(
+      { error: "自社の口コミは投稿できません" },
+      { status: 403 }
+    )
+  }
+
   // レート制限は検証後に消費する。入力エラーや 404 で 1 日 1 件の枠を
   // 使い切ると、同じ IP (キャリア NAT 等) から 24 時間投稿できなくなる。
   const rl = checkRateLimit({
@@ -72,13 +84,9 @@ export async function POST(
   })
   if (!rl.allowed) return rateLimitResponse(rl)
 
-  const session = await auth().catch(() => null)
-  // admin セッションの id は固定文字列 "admin" で UUID カラムに入らない
-  const sessionUserId = session?.user?.id
-  const reviewerId =
-    sessionUserId && /^[0-9a-f-]{36}$/i.test(sessionUserId)
-      ? sessionUserId
-      : null
+  // user_id は users の id。運営 (id="admin") や企業担当者 (company_users の id。
+  // UUID なので以前は素通りしていた) の id を入れると、別人の投稿として記録される
+  const reviewerId = isSeekerSession(session) ? session.user.id : null
 
   await prisma.companyReview.create({
     data: {

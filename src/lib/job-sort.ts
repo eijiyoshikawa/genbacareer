@@ -68,5 +68,8 @@ export function buildPublicJobOrderBy(
     }
   })()
 
-  return [DISPLAY_PRIORITY_ASC, ...tail]
+  // 同じ並び替えキーの求人 (ハローワーク一括取込で publishedAt 等が揃う) が多いと、
+  // Postgres はページごとに違う順で返し得るため、ページ送りで同じ求人が重複したり
+  // 一度も出ない求人が出たりする。一意な id を最後に足して順序を固定する。
+  return [DISPLAY_PRIORITY_ASC, ...tail, { id: "asc" }]
 }

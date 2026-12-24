@@ -188,6 +188,17 @@ export async function PUT(
     }
   }
 
+  // 不採用にしたら、作成済みの面接予定を取り消す (求職者に有効な招待が残らないように)
+  if (newStatus === "rejected") {
+    after(() =>
+      syncApplicationToCalendar(id).catch((e) => {
+        console.warn(
+          `[calendar-sync] failed: ${e instanceof Error ? e.message : e}`
+        )
+      })
+    )
+  }
+
   // 退会・凍結済みの求職者には通知しない (退会時にメールは deleted+<id>@deleted.local へ
   // 書き換えられており、送ってもバウンスして送信ドメインの評価を下げるだけ)
   if (application.user.status !== "active") {
@@ -256,7 +267,7 @@ export async function PATCH(
 
   const application = await prisma.application.findUnique({
     where: { id },
-    select: { companyId: true },
+    select: { companyId: true, status: true },
   })
   if (!application || application.companyId !== ctx.companyId) {
     return Response.json({ error: "応募が見つかりません" }, { status: 404 })
@@ -277,6 +288,23 @@ export async function PATCH(
     )
   }
   const data = parsed.data
+
+  // 不採用・辞退済みの応募に面接を設定させない。設定するとカレンダー連携で
+  // 求職者へ招待メールが届いていた (取り消し = null にするのは許可)
+  const setsInterview =
+    !!data.interviewAt ||
+    !!data.interviewUrl ||
+    !!data.interviewVenue ||
+    (data.interviewSlots?.length ?? 0) > 0
+  if (
+    setsInterview &&
+    (application.status === "rejected" || application.status === "withdrawn")
+  ) {
+    return Response.json(
+      { error: "不採用・辞退済みの応募には面接を設定できません" },
+      { status: 409 }
+    )
+  }
 
   const updated = await prisma.application.update({
     where: { id },

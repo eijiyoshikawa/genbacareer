@@ -239,7 +239,8 @@ function toJobRecord(
  */
 async function upsertHelloworkCompany(
   job: HelloworkJobData,
-  cache: Map<string, string>
+  cache: Map<string, string>,
+  rejected: Set<string>
 ): Promise<string | null> {
   // Company.name/prefecture/city は Job 側より厳しい上限 (200/10/50) なので、
   // truncate() は Job 用の値ではなく Company 側の上限で改めてかけ直す。
@@ -275,9 +276,12 @@ async function upsertHelloworkCompany(
       city,
       address: job.address,
     },
-    select: { id: true },
+    select: { id: true, status: true },
   })
 
+  // 運営が却下した企業 (ブラック企業の通報など)。却下時に求人を閉じても、
+  // 取り込みのたびに active へ戻っていたので、この企業の求人は公開しない。
+  if (company.status === "rejected") rejected.add(company.id)
   cache.set(name, company.id)
   return company.id
 }
@@ -772,6 +776,7 @@ export async function importHelloworkJobs(
 
   // 同一バッチ内で同じ会社名が複数のジョブで登場する場合の Company upsert 重複を避けるキャッシュ。
   const companyCache = new Map<string, string>()
+  const rejectedCompanyIds = new Set<string>()
 
   console.info(
     `[import-batch] インポート開始: ${jobs.length} 件の求人を処理します`
@@ -917,7 +922,7 @@ export async function importHelloworkJobs(
         continue
       }
 
-      const companyId = await upsertHelloworkCompany(job, companyCache)
+      const companyId = await upsertHelloworkCompany(job, companyCache, rejectedCompanyIds)
       const data = toJobRecord(
         job,
         category,
@@ -930,6 +935,7 @@ export async function importHelloworkJobs(
       // 期限切れの validThrough を持ったまま掲載され続けていた。
       const importStatus =
         keepClosedHwIds.has(job.helloworkId) ||
+        (companyId !== null && rejectedCompanyIds.has(companyId)) ||
         (data.expiresAt && data.expiresAt.getTime() <= Date.now())
           ? ("closed" as const)
           : ("active" as const)

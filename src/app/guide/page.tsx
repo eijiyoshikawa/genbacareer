@@ -8,7 +8,7 @@ import { CATEGORY_LABELS } from "@/lib/article-categories"
 export const revalidate = 3600
 
 export const metadata: Metadata = {
-  title: "転職成功ノウハウ｜面接対策・退職・履歴書ガイド | ゲンバキャリア",
+  title: "転職成功ノウハウ｜面接対策・退職・履歴書ガイド",
   description:
     "建設業の転職を成功させるためのノウハウ集。面接対策、円満退職の進め方、履歴書・職務経歴書づくり、年収アップ、資格取得まで。無料の適職診断・書類作成ツールも。",
   alternates: { canonical: "/guide" },

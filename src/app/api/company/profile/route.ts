@@ -11,7 +11,7 @@
 import { type NextRequest } from "next/server"
 import { z } from "zod"
 import { prisma } from "@/lib/db"
-import { isCompanyAuthError, requireCompanyAuth } from "@/lib/company-auth"
+import { getSuspendedCompanyError, isCompanyAuthError, requireCompanyAuth } from "@/lib/company-auth"
 import { computeRankScore } from "@/lib/ranking"
 import { isSafeHttpsUrl } from "@/lib/safe-url"
 
@@ -90,6 +90,11 @@ export async function PATCH(request: NextRequest) {
   if (isCompanyAuthError(ctx)) {
     return Response.json({ error: ctx.error }, { status: ctx.status })
   }
+  // 利用停止 (却下) した企業は公開プロフィールを書き換えられないようにする
+  const suspended = await getSuspendedCompanyError(ctx.companyId)
+  if (suspended) {
+    return Response.json({ error: suspended }, { status: 403 })
+  }
 
   let body: z.infer<typeof profileSchema>
   try {
@@ -167,16 +172,21 @@ export async function PATCH(request: NextRequest) {
     },
   })
 
-  await Promise.all(
-    companyJobs.map((job) =>
-      prisma.job.update({
-        where: { id: job.id },
-        data: {
-          rankScore: computeRankScore(job, updated),
-        },
-      })
+  // 求人の多い企業で数百件の update を同時に投げると、接続数の少ない pooler で
+  // 接続待ちのタイムアウトになり、保存済みなのに 500 を返していた。少しずつ流す
+  const CHUNK = 20
+  for (let i = 0; i < companyJobs.length; i += CHUNK) {
+    await Promise.all(
+      companyJobs.slice(i, i + CHUNK).map((job) =>
+        prisma.job.update({
+          where: { id: job.id },
+          data: {
+            rankScore: computeRankScore(job, updated),
+          },
+        })
+      )
     )
-  )
+  }
 
   return Response.json({
     success: true,

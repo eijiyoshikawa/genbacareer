@@ -9,6 +9,7 @@
 import { type NextRequest } from "next/server"
 import { z } from "zod"
 import { auth } from "@/lib/auth"
+import { isSeekerSession } from "@/lib/seeker-session"
 import { prisma } from "@/lib/db"
 import { HIRING_BONUS_AMOUNT } from "@/lib/hiring-bonus"
 import { isPlanEligibleForBonus } from "@/lib/plans"
@@ -24,7 +25,7 @@ const schema = z.object({
 
 export async function POST(request: NextRequest) {
   const session = await auth()
-  if (!session?.user?.id) {
+  if (!isSeekerSession(session)) {
     return Response.json({ error: "ログインが必要です" }, { status: 401 })
   }
 

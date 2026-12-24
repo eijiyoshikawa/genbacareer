@@ -54,6 +54,8 @@ export type ExecSummaryInput = {
 /** 紹介求人の取り込みが、この時間より長く成功していなければ注意を出す */
 const IMPORT_STALE_MS = 3 * 60 * 60 * 1000
 const DEFAULT_FY_START_MONTH = 10
+/** monthly に並べる最大の月数 */
+const MAX_MONTHS = 24
 
 export function todayJst(now = new Date()): string {
   return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tokyo" }).format(now)
@@ -79,25 +81,44 @@ export function fiscalYearStart(asOf: string, startMonth = DEFAULT_FY_START_MONT
   return `${year}-${String(startMonth).padStart(2, "0")}`
 }
 
+/** "YYYY-MM-DD" が暦の上で実在する日か (2026-13-01 や 2026-02-31 を弾く) */
+function isRealDate(s: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false
+  const d = new Date(`${s}T00:00:00Z`)
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s
+}
+
 /** クエリ (asOf / fyStart) を読む。おかしな値は既定に戻す */
+/** 期首月の設定値を読む。1〜12 の整数でなければ既定 (10 月) に戻す ("13" や "4.5" で "2026-13" のような月を作らない) */
+export function fiscalStartMonthFrom(value: string | undefined): number {
+  const n = Number(value)
+  return Number.isInteger(n) && n >= 1 && n <= 12 ? n : DEFAULT_FY_START_MONTH
+}
+
 export function resolvePeriod(
   params: URLSearchParams,
   now = new Date(),
-  startMonth = Number(process.env.FISCAL_YEAR_START_MONTH) || DEFAULT_FY_START_MONTH
+  startMonth = fiscalStartMonthFrom(process.env.FISCAL_YEAR_START_MONTH)
 ): { asOf: string; fyStart: string } {
   const asOfParam = params.get("asOf")
-  const asOf = asOfParam && /^\d{4}-\d{2}-\d{2}$/.test(asOfParam) ? asOfParam : todayJst(now)
+  const asOf = asOfParam && isRealDate(asOfParam) ? asOfParam : todayJst(now)
+  const curMonth = asOf.slice(0, 7)
   const fyParam = params.get("fyStart")
+  // monthly は最大 MAX_MONTHS か月分しか作らない。それより古い fyStart を受け入れると
+  // 月の並びが途中で切れて当月が入らず、期累計 (fytd) も当月の分が抜ける
   const fyStart =
-    fyParam && /^\d{4}-\d{2}$/.test(fyParam) && fyParam <= asOf.slice(0, 7)
+    fyParam &&
+    /^\d{4}-(0[1-9]|1[0-2])$/.test(fyParam) &&
+    fyParam <= curMonth &&
+    fyParam >= addMonths(curMonth, -(MAX_MONTHS - 1))
       ? fyParam
-      : fiscalYearStart(asOf, startMonth)
+      : fiscalYearStart(asOf, fiscalStartMonthFrom(String(startMonth)))
   return { asOf, fyStart }
 }
 
 export function monthsBetween(from: string, to: string): string[] {
   const out: string[] = []
-  for (let m = from; m <= to && out.length < 24; m = addMonths(m, 1)) out.push(m)
+  for (let m = from; m <= to && out.length < MAX_MONTHS; m = addMonths(m, 1)) out.push(m)
   return out
 }
 
@@ -206,6 +227,10 @@ async function countByMonth(
   toExclusive: string
 ): Promise<CountRow[]> {
   const t = Prisma.raw(`"${table}"`)
+  // line_leads には「友だち追加だけ」「配信停止」「LINE ログイン連携」で作られる
+  // status='follower' の行も入る。これらは応募ではないので数えない。
+  const onlyApplications =
+    table === "line_leads" ? Prisma.sql`AND x."status" <> 'follower'` : Prisma.empty
   return prisma.$queryRaw<CountRow[]>(Prisma.sql`
     SELECT to_char(x."created_at" AT TIME ZONE 'Asia/Tokyo', 'YYYY-MM') AS month,
            count(*)::int AS total,
@@ -214,6 +239,7 @@ async function countByMonth(
       LEFT JOIN "jobs" j ON j."id" = x."job_id"
      WHERE x."created_at" >= (${from}::timestamp AT TIME ZONE 'Asia/Tokyo')
        AND x."created_at" < (${toExclusive}::timestamp AT TIME ZONE 'Asia/Tokyo')
+       ${onlyApplications}
      GROUP BY 1
   `)
 }

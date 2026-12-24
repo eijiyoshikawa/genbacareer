@@ -4,7 +4,7 @@ import { HelpCircle, MessageCircle, Search } from "lucide-react"
 import { toJsonLdScript } from "@/lib/structured-data"
 
 export const metadata: Metadata = {
-  title: "よくある質問 | ゲンバキャリア",
+  title: "よくある質問",
   description:
     "建設業求人サイト「ゲンバキャリア」の使い方・応募方法・料金などのよくある質問。LINE 応募の流れ、未経験者の応募可否、資格取得支援についてもご案内します。",
   alternates: { canonical: "/faq" },

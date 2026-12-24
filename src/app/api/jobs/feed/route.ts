@@ -99,7 +99,7 @@ export async function GET(request: NextRequest) {
             }
           : {}),
       },
-      orderBy: [...buildPublicJobOrderBy("recommended"), { id: "asc" }],
+      orderBy: buildPublicJobOrderBy("recommended"),
       take: PAGE_SIZE,
       select: {
         id: true,

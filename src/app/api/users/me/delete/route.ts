@@ -14,7 +14,9 @@
  */
 
 import { auth } from "@/lib/auth"
+import { isSeekerSession } from "@/lib/seeker-session"
 import { prisma } from "@/lib/db"
+import { Prisma } from "@prisma/client"
 import { logAudit } from "@/lib/audit-log"
 import { deleteFileByUrl } from "@/lib/storage"
 import { deleteCompanyImage, extractPathFromUrl } from "@/lib/storage-images"
@@ -43,7 +45,7 @@ export async function POST(request: Request) {
   if (!rl.allowed) return rateLimitResponse(rl)
 
   const session = await auth().catch(() => null)
-  if (!session?.user?.id) {
+  if (!isSeekerSession(session)) {
     return Response.json({ error: "ログインが必要です" }, { status: 401 })
   }
   const userId = session.user.id
@@ -140,6 +142,31 @@ export async function POST(request: Request) {
     ["uploadedFile", () => prisma.uploadedFile.deleteMany({ where: { userId } })],
     // 「気になる」は企業の管理画面に表示され続けるため削除
     ["jobInterest", () => prisma.jobInterest.deleteMany({ where: { userId } })],
+    // お祝い金申請の振込先 (銀行口座・名義・電話番号等) は User とリレーションが
+    // 無く cascade されないため、退会後も管理画面に表示され続けていた。
+    // 未払いの申請は退会で支払い不能になるため却下扱いにして振込先を消す。
+    // 支払済み・承認済みは経理上の記録として残す (保存期間は運用で判断)。
+    // (順番に実行されるので、先に未払い申請を却下にしてから振込先を消す)
+    [
+      "hiringBonus(withdraw)",
+      () =>
+        prisma.hiringBonus.updateMany({
+          where: { userId, status: "requested" },
+          data: {
+            status: "rejected",
+            rejectedAt: new Date(),
+            rejectionReason: "退会により取り下げ",
+          },
+        }),
+    ],
+    [
+      "hiringBonus(pii)",
+      () =>
+        prisma.hiringBonus.updateMany({
+          where: { userId, status: "rejected" },
+          data: { payoutDetails: Prisma.DbNull, requestNote: null },
+        }),
+    ],
   ]
   // LINE 連携時に作られる line_leads の行は users.line_user_id を外しても残り、
   // 運営の一斉配信 (line_leads.line_user_id 宛て) が退会後も届き続けていた。

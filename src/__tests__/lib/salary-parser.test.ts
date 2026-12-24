@@ -220,4 +220,17 @@ describe("parseSalaryText", () => {
       expect(r.max).toBe(300_000)
     })
   })
+
+  describe("回帰: 小数の万円・下限に単位の無い範囲", () => {
+    it.each([
+      ["日給1.2万円", "daily", 12_000, null],
+      ["月給25.5万円", "monthly", 255_000, null],
+      ["日給 1.5万円〜2万円", "daily", 15_000, 20_000],
+      ["月給25〜35万円", "monthly", 250_000, 350_000],
+      ["日給 9000〜1.2万円", "daily", 9_000, 12_000],
+      ["月給250000~30万円", "monthly", 250_000, 300_000],
+    ] as const)("%s", (text, type, min, max) => {
+      expect(parseSalaryText(text)).toEqual({ type, min, max })
+    })
+  })
 })

@@ -24,6 +24,7 @@ import {
   LET_ALLOWED_CATEGORIES,
   letJobSchema,
   letJobsResponseSchema,
+  letJobUuid,
   mapLetJob,
   type LetJobSkipReason,
   type MappedLetJob,
@@ -48,8 +49,15 @@ export type LetJobSyncPlan = {
   close: string[]
 }
 
-/** 取得した求人と、取り込み済みの求人を見比べて、作成・更新・掲載終了を決める (純粋関数) */
-export function planLetJobSync(existing: ExistingLetJob[], incoming: MappedLetJob[]): LetJobSyncPlan {
+/**
+ * 取得した求人と、取り込み済みの求人を見比べて、作成・更新・掲載終了を決める (純粋関数)
+ * keepOpen: 一覧には載っているが形が読めなかった求人の ID。人事システムではまだ公開中なので閉じない
+ */
+export function planLetJobSync(
+  existing: ExistingLetJob[],
+  incoming: MappedLetJob[],
+  keepOpen: ReadonlySet<string> = new Set()
+): LetJobSyncPlan {
   const byId = new Map(existing.map((e) => [e.id, e]))
   const plan: LetJobSyncPlan = { create: [], update: [], unchanged: [], close: [] }
   const seen = new Set<string>()
@@ -63,7 +71,7 @@ export function planLetJobSync(existing: ExistingLetJob[], incoming: MappedLetJo
     } else plan.update.push(job)
   }
   for (const e of existing) {
-    if (!seen.has(e.id) && e.status === "active") plan.close.push(e.id)
+    if (!seen.has(e.id) && !keepOpen.has(e.id) && e.status === "active") plan.close.push(e.id)
   }
   return plan
 }
@@ -73,6 +81,8 @@ export type ParsedLetJobs = {
   fetched: number
   /** 形が読めなかった件数 */
   invalid: number
+  /** 形が読めなかった求人のうち、ID だけは読めたもの (ゲンバキャリア側の ID)。掲載終了にしない */
+  invalidIds: string[]
   skipped: Record<LetJobSkipReason, number>
 }
 
@@ -84,12 +94,16 @@ export function parseLetJobsResponse(body: unknown): ParsedLetJobs {
     jobs: [],
     fetched: envelope.data.jobs.length,
     invalid: 0,
+    invalidIds: [],
     skipped: { no_title: 0, no_prefecture: 0, not_construction: 0 },
   }
   for (const raw of envelope.data.jobs) {
     const parsed = letJobSchema.safeParse(raw)
     if (!parsed.success) {
       out.invalid++
+      // 1 項目の型違いなどで読めなくても、人事システムでは公開中。ID が読めれば閉じずに残す
+      const id = raw && typeof raw === "object" ? (raw as { id?: unknown }).id : undefined
+      if (typeof id === "string" && id.trim()) out.invalidIds.push(letJobUuid(id.trim()))
       continue
     }
     const mapped = mapLetJob(parsed.data)
@@ -134,9 +148,25 @@ function hashOf(rawData: unknown): string | null {
   return null
 }
 
-/** 掲載元の企業を用意する。無ければ作り、あれば名前・掲載元・承認状態だけをそろえる (ロゴや紹介文の手直しは残す) */
-async function ensureAgencyCompany(prisma: PrismaClient, now: Date): Promise<void> {
-  await prisma.company.upsert({
+/**
+ * 掲載元の企業を用意する。無ければ作り、あれば名前・掲載元だけをそろえる (ロゴや紹介文の手直しは残す)。
+ * 承認待ち (pending) のときだけ承認済みにする。管理者が却下 (rejected) した掲載元は承認に戻さない
+ * (以前は毎時 approved に戻し、却下で閉じた紹介求人も次の取り込みで再公開していた)。
+ * 戻り値はそろえたあとの承認状態。
+ */
+async function ensureAgencyCompany(prisma: PrismaClient, now: Date): Promise<string> {
+  const existing = await prisma.company.findUnique({
+    where: { id: LET_AGENCY_COMPANY_ID },
+    select: { status: true },
+  })
+  if (existing && existing.status !== "pending" && existing.status !== "approved") {
+    await prisma.company.update({
+      where: { id: LET_AGENCY_COMPANY_ID },
+      data: { name: LET_AGENCY_COMPANY_NAME, source: "direct" },
+    })
+    return existing.status
+  }
+  const company = await prisma.company.upsert({
     where: { id: LET_AGENCY_COMPANY_ID },
     create: {
       id: LET_AGENCY_COMPANY_ID,
@@ -151,7 +181,9 @@ async function ensureAgencyCompany(prisma: PrismaClient, now: Date): Promise<voi
       ...LET_AGENCY_COMPANY_PROFILE,
     },
     update: { name: LET_AGENCY_COMPANY_NAME, source: "direct", status: "approved" },
+    select: { status: true },
   })
+  return company.status
 }
 
 function jobData(job: MappedLetJob, now: Date, publishedAt: Date) {
@@ -228,7 +260,22 @@ export async function importLetJobs(
 
   const parsed = parseLetJobsResponse(await fetchLetJobs(url, key, opts.fetchImpl ?? fetch))
 
-  await ensureAgencyCompany(prisma, now)
+  const agencyStatus = await ensureAgencyCompany(prisma, now)
+  if (agencyStatus !== "approved") {
+    // 管理者が掲載元を却下している間は、作成・更新・掲載終了のどれもしない
+    console.warn(`[let-jobs] skip import: agency company status=${agencyStatus}`)
+    return {
+      configured: true,
+      fetched: parsed.fetched,
+      invalid: parsed.invalid,
+      skipped: parsed.skipped,
+      created: 0,
+      updated: 0,
+      unchanged: 0,
+      closed: 0,
+      failed: 0,
+    }
+  }
   const rows = await prisma.job.findMany({
     where: { companyId: LET_AGENCY_COMPANY_ID },
     select: { id: true, status: true, displayPriority: true, publishedAt: true, rawData: true },
@@ -236,8 +283,34 @@ export async function importLetJobs(
   const publishedAtById = new Map(rows.map((r) => [r.id, r.publishedAt]))
   const plan = planLetJobSync(
     rows.map((r) => ({ id: r.id, status: r.status, displayPriority: r.displayPriority, contentHash: hashOf(r.rawData) })),
-    parsed.jobs
+    parsed.jobs,
+    new Set(parsed.invalidIds)
   )
+
+  // 管理者が手動で掲載終了にした紹介求人を再公開しない。jobData() は status を
+  // active に固定するため、/api/admin/jobs/[id]/close で閉じた求人が毎時の
+  // 取り込みで active に戻っていた (HW 取り込みの Step 1.6 と同じく監査ログの
+  // admin_close を印にする)。
+  const inactiveIds = rows.filter((r) => r.status !== "active").map((r) => r.id)
+  const adminClosed = new Set(
+    inactiveIds.length > 0
+      ? (
+          await prisma.auditLog.findMany({
+            where: { resourceType: "job", action: "admin_close", resourceId: { in: inactiveIds } },
+            select: { resourceId: true },
+          })
+        )
+          .map((l) => l.resourceId)
+          .filter((v): v is string => !!v)
+      : []
+  )
+  if (adminClosed.size > 0) {
+    plan.update = plan.update.filter((job) => {
+      if (!adminClosed.has(job.id)) return true
+      plan.unchanged.push(job.id)
+      return false
+    })
+  }
 
   let created = 0
   let updated = 0
@@ -265,7 +338,21 @@ export async function importLetJobs(
     }
   }
   let closed = 0
-  if (plan.close.length > 0) {
+  // 「一覧に無い = 掲載終了」と判断できるのは、一覧を全件読めたときだけ。
+  // 形が読めない行があった (人事システム側の項目の型変更など) ときや、一覧が空
+  // (メンテナンス中の空応答など) のときに閉じると、読めなかっただけの求人まで
+  // 一斉に掲載終了になる。そのときは今回は閉じずに次回の取り込みに任せる。
+  // 届いた行が 1 件も掲載対象にならなかった (都道府県や職種の表記が人事システム側で
+  // 変わった等) ときも、全件を一斉に閉じてしまうので閉じない。
+  // 形が読めなくても ID が読めた行は planLetJobSync 側で閉じない (invalidIds)。
+  // ID すら読めない行があったときだけ、どれが残っているか分からないので閉じない。
+  const unidentified = parsed.invalid - parsed.invalidIds.length
+  const listIncomplete = unidentified > 0 || parsed.fetched === 0 || parsed.jobs.length === 0
+  if (plan.close.length > 0 && listIncomplete) {
+    console.warn(
+      `[let-jobs] skip closing ${plan.close.length} job(s): list incomplete (fetched=${parsed.fetched}, invalid=${parsed.invalid}, mapped=${parsed.jobs.length})`
+    )
+  } else if (plan.close.length > 0) {
     const r = await prisma.job.updateMany({
       where: { id: { in: plan.close }, companyId: LET_AGENCY_COMPANY_ID, status: "active" },
       data: { status: "closed" },

@@ -26,6 +26,26 @@ describe("cachedQuery", () => {
     vi.useRealTimers()
   })
 
+  it("records pool exhaustion so optional DB work backs off", async () => {
+    const { cachedQuery } = await import("@/lib/cached-query")
+    const { isDbUnderPressure } = await import("@/lib/db")
+    expect(isDbUnderPressure()).toBe(false)
+    const err = new Error(
+      "FATAL: (ECHECKOUTTIMEOUT) unable to check out connection from the pool after 60000ms in Transaction mode"
+    )
+    await expect(cachedQuery(["exhausted"], 60, () => Promise.reject(err))).rejects.toBe(err)
+    expect(isDbUnderPressure()).toBe(true)
+  })
+
+  it("does not record ordinary query failures as pressure", async () => {
+    const { cachedQuery } = await import("@/lib/cached-query")
+    const { isDbUnderPressure } = await import("@/lib/db")
+    await expect(
+      cachedQuery(["broken"], 60, () => Promise.reject(new Error("syntax error")))
+    ).rejects.toThrow("syntax error")
+    expect(isDbUnderPressure()).toBe(false)
+  })
+
   it("shares one execution between concurrent calls with the same key", async () => {
     const { cachedQuery } = await import("@/lib/cached-query")
     const d = deferred()

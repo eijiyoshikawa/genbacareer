@@ -55,6 +55,13 @@ describe("buildScoutExcerpt", () => {
 })
 
 describe("canSendScout", () => {
+  it("応募期限を過ぎた求人 (cron で閉じる前) には送れない", () => {
+    const user = { status: "active", jobSearchStatus: "searching" }
+    expect(canSendScout({ job: { status: "active", expiresAt: new Date(Date.now() - 1000) }, user })).toBe(false)
+    expect(canSendScout({ job: { status: "active", expiresAt: new Date(Date.now() + 86_400_000) }, user })).toBe(true)
+    expect(canSendScout({ job: { status: "active", expiresAt: null }, user })).toBe(true)
+  })
+
   it("returns true for active job + searching user", () => {
     expect(
       canSendScout({

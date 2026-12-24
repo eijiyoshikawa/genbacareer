@@ -12,6 +12,7 @@ import {
   Star,
   Sparkles,
   Shield,
+  Settings,
   Mail,
 } from "lucide-react"
 import { Suspense } from "react"
@@ -180,6 +181,20 @@ export default async function MyPage({
           <div>
             <p className="font-semibold text-gray-900">ブロック企業 / NG KW</p>
             <p className="text-sm text-gray-500">現職バレ防止に</p>
+          </div>
+        </Link>
+
+        {/* 退会・個人データの出力・パスワード変更の唯一の入口 */}
+        <Link
+          href="/mypage/settings"
+          className="flex items-center gap-4  border bg-white p-5 shadow-sm transition hover:shadow-md"
+        >
+          <div className="flex h-10 w-10 items-center justify-center  bg-gray-100">
+            <Settings className="h-5 w-5 text-gray-600" />
+          </div>
+          <div>
+            <p className="font-semibold text-gray-900">アカウント設定</p>
+            <p className="text-sm text-gray-500">パスワード・退会など</p>
           </div>
         </Link>
 

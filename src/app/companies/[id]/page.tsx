@@ -28,6 +28,9 @@ import {
   Heart,
 } from "@phosphor-icons/react/dist/ssr"
 
+/** 企業ページに並べる募集中求人の上限 */
+const JOBS_SHOWN = 30
+
 // このページは本体で await auth() を使い、ログインユーザーのフォロー/ブロック状態を
 // 出し分ける（＝個人化＝動的）。ISR(revalidate)のままだと再生成時に
 // DYNAMIC_SERVER_USAGE で 500 になるため force-dynamic に統一する。
@@ -70,7 +73,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     }の${company.name}が募集中の求人一覧。`
 
   return {
-    title,
+    // サイト名は title に含めてあるので、layout の template で二重に付けさせない
+    title: { absolute: title },
     description,
     alternates: { canonical: `/companies/${id}` },
     openGraph: {
@@ -155,7 +159,7 @@ export default async function CompanyDetailPage({ params }: Props) {
   // 実行しており (1 インスタンスの接続は 10 本)、クローラーが企業ページを 2 件同時に
   // 開くだけで接続を使い切って他のページを巻き込んでいた。
   // 失敗は空の結果としてキャッシュに残さない (中では catch せず、外で受ける)。
-  const [jobs, followerCount, applicationCount, hiredCount, relatedCompanies, reviews, reviewStats] =
+  const [fetchedJobs, followerCount, applicationCount, hiredCount, relatedCompanies, reviews, reviewStats] =
     await cachedQuery(["company-public", company.id], 300, () =>
       Promise.all([
       prisma.job
@@ -178,7 +182,8 @@ export default async function CompanyDetailPage({ params }: Props) {
             // ページ上部の company オブジェクトから補完する。
           },
           orderBy: { publishedAt: "desc" },
-          take: 30,
+          // 1 件多く取り、30 件を超えるかだけを見る (件数のためにクエリを増やさない)
+          take: JOBS_SHOWN + 1,
         }),
       prisma.companyFollow.count({ where: { companyId: company.id } }),
       prisma.application.count({ where: { companyId: company.id } }),
@@ -244,6 +249,11 @@ export default async function CompanyDetailPage({ params }: Props) {
           { _avg: { rating: null }, _count: { _all: 0 } },
         ] as never
     )
+
+  // 以前は 30 件で打ち切ったうえで「募集中の求人は 30 件です」と出しており、
+  // 31 件以上ある企業の件数を少なく見せていた
+  const hasMoreJobs = fetchedJobs.length > JOBS_SHOWN
+  const jobs = fetchedJobs.slice(0, JOBS_SHOWN)
 
   // 13.4 独自イベントトラッキング (view_company)
   void trackEvent({
@@ -517,7 +527,7 @@ export default async function CompanyDetailPage({ params }: Props) {
         <p className="mt-1 text-sm text-gray-500">
           現在募集中の求人は{" "}
           <span className="font-semibold text-primary-600">{jobs.length}</span>{" "}
-          件です。
+          {hasMoreJobs ? "件以上です（新しい順に 30 件を表示しています）。" : "件です。"}
         </p>
         {jobs.length === 0 ? (
           <div className="mt-6 border bg-warm-50 p-6 text-center text-sm text-gray-600">

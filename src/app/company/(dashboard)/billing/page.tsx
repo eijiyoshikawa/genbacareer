@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
+import { isCompanySuspendedForPage } from "@/lib/company-auth"
 import { redirect } from "next/navigation"
 import { HIRING_FEE_FALLBACK } from "@/lib/hiring-fee"
 import { resolveHiringFee } from "@/lib/hiring-fee"
@@ -25,6 +26,8 @@ export default async function CompanyBillingPage({
 
   const companyId = (session.user as { companyId?: string }).companyId
   if (!companyId) redirect("/login")
+  // 利用停止の企業には採用者の氏名を含む課金履歴を描画しない (案内はレイアウト側で出す)
+  if (await isCompanySuspendedForPage(companyId)) return null
 
   const params = await searchParams
   const page = Math.min(10_000, Math.max(1, Math.trunc(Number(params.page)) || 1))

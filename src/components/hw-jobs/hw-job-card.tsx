@@ -1,10 +1,12 @@
 import Link from "next/link"
 import { Banknote, Building2, ChevronRight, MapPin } from "lucide-react"
 import type { HwJob } from "@/lib/jobs-api"
-import { formatSalaryRange } from "@/lib/jobs-api/format"
+import { employmentTypeLabel, formatSalaryRange } from "@/lib/jobs-api/format"
 
 export function HwJobCard({ job }: { job: HwJob }) {
   const salary = formatSalaryRange(job.salary)
+  // employmentType は DB のコード (full_time など)。jobType と同じ意味なら重ねて出さない
+  const employment = employmentTypeLabel(job.employmentType)
   const company = job.company.name
   const prefecture = job.location.prefecture
   const address = job.location.address ?? job.location.employerAddress
@@ -24,9 +26,9 @@ export function HwJobCard({ job }: { job: HwJob }) {
               {job.jobType}
             </span>
           )}
-          {job.employmentType && (
+          {employment && employment !== job.jobType && (
             <span className=" bg-warm-100 px-2 py-0.5 text-xs font-medium text-gray-600">
-              {job.employmentType}
+              {employment}
             </span>
           )}
         </div>

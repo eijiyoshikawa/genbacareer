@@ -7,6 +7,7 @@ import { MessageCircle, Phone, Mail, Building2, MapPin } from "lucide-react"
 import { LEAD_STATUSES, LEAD_STATUS_META, isLeadStatus, type LeadStatus } from "@/lib/line-lead-status"
 import { Pagination } from "@/components/pagination"
 import type { Metadata } from "next"
+import { parsePositiveInt } from "@/lib/utils"
 
 export const metadata: Metadata = {
   title: "LINE 応募",
@@ -30,7 +31,7 @@ export default async function CompanyLineLeadsPage({ searchParams }: Props) {
   if (await isCompanySuspendedForPage(companyId)) return null
 
   const params = await searchParams
-  const page = Math.max(1, Number(params.page ?? "1") || 1)
+  const page = parsePositiveInt(params.page, 1)
   const statusFilter = isLeadStatus(params.status) ? params.status : undefined
 
   const where = {

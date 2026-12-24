@@ -7,6 +7,7 @@
 
 import { type NextRequest } from "next/server"
 import { auth } from "@/lib/auth"
+import { isSeekerSession } from "@/lib/seeker-session"
 import { prisma } from "@/lib/db"
 import { trackEvent } from "@/lib/track"
 
@@ -17,7 +18,7 @@ export async function POST(
   { params }: { params: Promise<{ jobId: string }> }
 ) {
   const session = await auth()
-  if (!session?.user?.id) {
+  if (!isSeekerSession(session)) {
     return Response.json({ error: "ログインが必要です" }, { status: 401 })
   }
   const { jobId } = await params
@@ -54,7 +55,7 @@ export async function DELETE(
   { params }: { params: Promise<{ jobId: string }> }
 ) {
   const session = await auth()
-  if (!session?.user?.id) {
+  if (!isSeekerSession(session)) {
     return Response.json({ error: "ログインが必要です" }, { status: 401 })
   }
   const { jobId } = await params

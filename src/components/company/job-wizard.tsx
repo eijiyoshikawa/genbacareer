@@ -18,6 +18,7 @@ const EMPLOYMENT_TYPES = [
 
 const SALARY_TYPES = [
   { value: "monthly", label: "月給" },
+  { value: "daily", label: "日給" },
   { value: "hourly", label: "時給" },
   { value: "annual", label: "年俸" },
 ] as const

@@ -60,7 +60,19 @@ export async function PATCH(
         }
 
   try {
-    await prisma.user.update({ where: { id }, data: updates })
+    // 退会済み (匿名化済み) のユーザーは対象外。以前は条件なしで更新しており、
+    // 退会済みアカウントを active に戻せてしまった。
+    const r = await prisma.user.updateMany({
+      where: { id, status: { not: "deleted" } },
+      data: updates,
+    })
+    if (r.count === 0) {
+      const exists = await prisma.user.findUnique({ where: { id }, select: { id: true } })
+      return Response.json(
+        { error: exists ? "退会済みのユーザーは変更できません" : "ユーザーが見つかりません" },
+        { status: exists ? 409 : 404 }
+      )
+    }
   } catch (e) {
     console.error("[admin/users/PATCH] failed:", e)
     const notFound =

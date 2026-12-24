@@ -12,19 +12,49 @@ export function formatYen(value: number | null | undefined): string | null {
   return yenFormatter.format(value)
 }
 
+const SALARY_TYPE_LABELS: Record<string, string> = {
+  monthly: "月給",
+  hourly: "時給",
+  daily: "日給",
+  annual: "年収",
+}
+
+const EMPLOYMENT_TYPE_LABELS: Record<string, string> = {
+  full_time: "フルタイム",
+  part_time: "パート",
+  contract: "契約",
+}
+
+/** 給与形態のコード (monthly など) を画面用の日本語にする。知らない値はそのまま */
+export function salaryTypeLabel(type: string | null | undefined): string | null {
+  if (!type) return null
+  return SALARY_TYPE_LABELS[type] ?? type
+}
+
+/** 雇用形態のコード (full_time など) を画面用の日本語にする。知らない値はそのまま */
+export function employmentTypeLabel(type: string | null | undefined): string | null {
+  if (!type) return null
+  return EMPLOYMENT_TYPE_LABELS[type] ?? type
+}
+
 /**
  * salary.min/max の表示文字列。display があればそれを優先、無ければ数値から組み立てる。
+ * 数値から組み立てるときは給与形態 (月給・時給・日給・年収) を頭に付ける。
+ * 付けないと時給 1,200 円や年収 300 万円が単位なしの「¥1,200」「¥3,000,000」と出ていた。
  */
 export function formatSalaryRange(salary: {
   display: string | null
   min: number | null
   max: number | null
+  type?: string | null
 }): string | null {
   if (salary.display) return salary.display
   const min = formatYen(salary.min)
   const max = formatYen(salary.max)
-  if (min && max && min !== max) return `${min} 〜 ${max}`
-  return min ?? max ?? null
+  const range = min && max && min !== max ? `${min} 〜 ${max}` : (min ?? max ?? null)
+  if (!range) return null
+  const unit = salary.type ? SALARY_TYPE_LABELS[salary.type] : undefined
+  return unit ? `${unit} ${range}` : range
 }
 
 /**

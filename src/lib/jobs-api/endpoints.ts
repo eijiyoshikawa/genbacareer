@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db"
 import type { Prisma } from "@prisma/client"
 import { HwApiError } from "./errors"
+import { CONSTRUCTION_CATEGORY_VALUES } from "@/lib/categories"
 import type {
   HwEmployerJobsParams,
   HwEmployerJobsResponse,
@@ -104,14 +105,28 @@ export function jobToHwJob(j: HwJobRow): HwJob {
   }
 }
 
-function buildWhere(params: HwListJobsParams) {
-  const where: Record<string, unknown> = {
+/**
+ * ハローワーク求人の公開条件。建設 8 職種以外 (取り込み時の判定漏れや、再審査で
+ * 閉じる前の求人) を /hw-jobs・/api/hw-jobs に出さないよう、/jobs と同じく
+ * category でも絞る (CLAUDE.md「非建設業求人の混入防止」の保険のフィルタ)。
+ */
+export function hwPublicWhere() {
+  return {
     source: "hellowork",
     status: "active",
+    category: { in: [...CONSTRUCTION_CATEGORY_VALUES] },
   }
+}
+
+export function buildWhere(params: HwListJobsParams) {
+  const where: Record<string, unknown> = hwPublicWhere()
   if (params.prefecture) where.prefecture = params.prefecture
   if (params.minSalary !== undefined && params.minSalary > 0) {
     where.salaryMin = { gte: params.minSalary }
+    // 検索フォームは「最低月給」。給与形態で絞らないと年収 350 万円の求人が
+    // 「月給 30 万円以上」に混ざる (/jobs の月給検索と同じ扱い)。q の OR と
+    // ぶつからないよう AND に入れる
+    where.AND = [{ OR: [{ salaryType: "monthly" }, { salaryType: null }] }]
   }
   if (params.q) {
     where.OR = [
@@ -172,12 +187,17 @@ export async function listHwJobs(
 export async function getHwJob(kjno: string): Promise<HwJobDetailResponse> {
   const job = await prisma.job.findUnique({
     where: { helloworkId: kjno },
-    select: { ...hwJobSelect, id: true, source: true, status: true },
+    select: { ...hwJobSelect, id: true, source: true, status: true, category: true },
   })
   // 掲載終了 (期限切れ・HW 側で取り下げ・管理者が終了) した求人は出さない。
   // 以前は status を見ておらず、終了済みの求人が応募導線と JobPosting 構造化データ
   // 付きで表示され続けていた。
-  if (!job || job.source !== "hellowork" || job.status !== "active") {
+  if (
+    !job ||
+    job.source !== "hellowork" ||
+    job.status !== "active" ||
+    !(CONSTRUCTION_CATEGORY_VALUES as readonly string[]).includes(job.category)
+  ) {
     throw new HwApiError(404, "NOT_FOUND", "求人が見つかりません")
   }
   return { job: jobToHwJob(job), jobId: job.id }
@@ -197,7 +217,7 @@ export async function getHwEmployerJobs(
 }
 
 export async function getHwMeta(): Promise<HwMetaResponse> {
-  const where = { source: "hellowork", status: "active" } as const
+  const where = hwPublicWhere()
 
   const [total, byPrefectureRaw, byEmploymentRaw, lastSyncedAt] =
     await Promise.all([

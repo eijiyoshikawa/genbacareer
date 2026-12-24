@@ -91,6 +91,38 @@ describe("fallbackSalary", () => {
     expect(r).toEqual({ min: 250000, max: 350000, type: "monthly" })
   })
 
+  it("reads 万+千 fractions even when 円 is omitted on the lower bound", () => {
+    expect(fallbackSalary("日給1万2千～1万5千円", empty)).toEqual({
+      min: 12000,
+      max: 15000,
+      type: "daily",
+    })
+    expect(fallbackSalary("月給20万5千〜25万円", empty)).toEqual({
+      min: 205000,
+      max: 250000,
+      type: "monthly",
+    })
+  })
+
+  it("does not treat a following year/date number as the upper bound", () => {
+    expect(fallbackSalary("時給1200円 - 2024年4月入社の方歓迎", empty)).toEqual({
+      min: 1200,
+      max: null,
+      type: "hourly",
+    })
+    expect(fallbackSalary("時給1,200円から 2024年4月入社", empty)).toEqual({
+      min: 1200,
+      max: null,
+      type: "hourly",
+    })
+    // 円を省いた上限でも、後ろが年・日付でなければ従来どおり読む
+    expect(fallbackSalary("日給12000円〜15000 (経験による)", empty)).toEqual({
+      min: 12000,
+      max: 15000,
+      type: "daily",
+    })
+  })
+
   it("extracts hourly", () => {
     const r = fallbackSalary("時給1500円から", empty)
     expect(r).toEqual({ min: 1500, max: null, type: "hourly" })

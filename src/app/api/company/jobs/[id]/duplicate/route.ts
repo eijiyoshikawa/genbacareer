@@ -73,6 +73,7 @@ export async function POST(
       address: original.address,
       benefits: original.benefits,
       tags: original.tags,
+      imageUrls: original.imageUrls,
       videoUrls: original.videoUrls,
       status: "draft",
       publishedAt: null,

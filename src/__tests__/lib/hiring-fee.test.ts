@@ -25,6 +25,11 @@ describe("estimateAnnualIncome", () => {
       estimateAnnualIncome({ salaryMin: 1_500, salaryType: "hourly" }),
     ).toBe(1_500 * 8 * 21 * 12)
   })
+  it("daily は 21日×12ヶ月 (月給扱いにしない)", () => {
+    expect(
+      estimateAnnualIncome({ salaryMin: 12_000, salaryType: "daily" }),
+    ).toBe(12_000 * 21 * 12)
+  })
   it("salaryType 不明は月給扱い", () => {
     expect(estimateAnnualIncome({ salaryMin: 250_000, salaryType: null })).toBe(
       3_000_000,

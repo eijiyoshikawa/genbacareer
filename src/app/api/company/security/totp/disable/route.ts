@@ -9,12 +9,14 @@ import { z } from "zod"
 import { compare } from "bcryptjs"
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
+import { rateLimitResponse } from "@/lib/rate-limit"
+import { checkCompanyPasswordChangeLimit } from "@/lib/usage-limits"
 
 export const dynamic = "force-dynamic"
 export const runtime = "nodejs"
 
 const schema = z.object({
-  password: z.string().min(1),
+  password: z.string().min(1).max(128),
 })
 
 export async function POST(request: NextRequest) {
@@ -26,6 +28,10 @@ export async function POST(request: NextRequest) {
   if (!userId) {
     return Response.json({ error: "forbidden" }, { status: 403 })
   }
+  // パスワード変更と同じ枠で回数を制限する。以前は無制限で、借りた / 乗っ取った
+  // セッションからパスワードを総当たりして 2 段階認証を外せた
+  const rl = checkCompanyPasswordChangeLimit(userId)
+  if (!rl.allowed) return rateLimitResponse(rl)
 
   let body: unknown
   try {

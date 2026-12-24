@@ -13,7 +13,12 @@ import {
 } from "lucide-react"
 import { getHwJob } from "@/lib/jobs-api"
 import { safeFetch } from "@/lib/jobs-api/safe-fetch"
-import { formatJpDate, formatSalaryRange } from "@/lib/jobs-api/format"
+import {
+  employmentTypeLabel,
+  formatJpDate,
+  formatSalaryRange,
+  salaryTypeLabel,
+} from "@/lib/jobs-api/format"
 import { HwApiUnavailable } from "@/components/hw-jobs/hw-api-unavailable"
 
 export const revalidate = 600
@@ -60,6 +65,8 @@ export default async function HwJobDetailPage({ params }: PageProps) {
 
   const job = result.data.job
   const salary = formatSalaryRange(job.salary)
+  // DB のコード (full_time / monthly など) を画面にそのまま出さない
+  const employment = employmentTypeLabel(job.employmentType)
 
   return (
     <article className="mx-auto max-w-3xl px-4 py-8 sm:px-6 lg:px-8">
@@ -75,9 +82,9 @@ export default async function HwJobDetailPage({ params }: PageProps) {
               {job.jobType}
             </span>
           )}
-          {job.employmentType && (
+          {employment && employment !== job.jobType && (
             <span className=" bg-gray-100 px-2 py-0.5 font-medium text-gray-700">
-              {job.employmentType}
+              {employment}
             </span>
           )}
         </div>
@@ -104,7 +111,7 @@ export default async function HwJobDetailPage({ params }: PageProps) {
           items={[
             { label: "求人番号", value: job.kjno },
             { label: "職種", value: job.occupation },
-            { label: "雇用形態", value: job.employmentType },
+            { label: "雇用形態", value: employment },
             { label: "雇用期間", value: job.employmentPeriod },
             { label: "在宅勤務", value: job.remoteWork },
           ]}
@@ -126,7 +133,7 @@ export default async function HwJobDetailPage({ params }: PageProps) {
       <Section title="給与・待遇" icon={<Banknote className="h-4 w-4" />}>
         <DefList
           items={[
-            { label: "給与形態", value: job.salary.type },
+            { label: "給与形態", value: salaryTypeLabel(job.salary.type) },
             { label: "支給額", value: salary },
             { label: "基本給", value: job.salary.base },
             { label: "賞与", value: job.salary.bonus },

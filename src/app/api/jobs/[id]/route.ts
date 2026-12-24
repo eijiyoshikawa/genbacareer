@@ -8,6 +8,7 @@ import { type NextRequest } from "next/server"
 import { isValidUuid } from "@/lib/uuid"
 import { auth } from "@/lib/auth"
 import { getGuestJobIdLimit } from "@/lib/guest-job-access"
+import { CONSTRUCTION_CATEGORY_VALUES } from "@/lib/categories"
 
 export async function GET(
   request: NextRequest,
@@ -42,7 +43,8 @@ export async function GET(
 
   // 公開 API なので掲載中 (active) のみ返し、社内項目は除外する。
   const job = await prisma.job.findFirst({
-    where: { id, status: "active" },
+    // 建設 8 職種以外の求人は出さない (/jobs 一覧・応募画面と同じ保険のフィルタ)
+    where: { id, status: "active", category: { in: [...CONSTRUCTION_CATEGORY_VALUES] } },
     omit: {
       previewToken: true,
       hiringFeeAmount: true,

@@ -11,7 +11,7 @@ const { prisma } = vi.hoisted(() => ({
 vi.mock("@/lib/db", () => ({ prisma }))
 
 import { GET } from "@/app/api/exec-summary/route"
-import { buildExecSummary, resolvePeriod } from "@/lib/exec-summary"
+import { buildExecSummary, fiscalStartMonthFrom, resolvePeriod } from "@/lib/exec-summary"
 import { LET_AGENCY_COMPANY_ID } from "@/lib/let-agency"
 import { CONSTRUCTION_CATEGORY_VALUES } from "@/lib/categories"
 import { middleware } from "@/middleware"
@@ -129,6 +129,17 @@ describe("GET /api/exec-summary の中身", () => {
     expect(prisma.job.count.mock.calls[0][0].where).toMatchObject({ companyId: LET_AGENCY_COMPANY_ID })
   })
 
+  it("LINE は友だち追加・配信停止だけの行 (follower) を応募に数えない", async () => {
+    await GET(req(KEY))
+    const sqls = prisma.$queryRaw.mock.calls.map((call: unknown[]) =>
+      (call[0] as { strings: string[] }).strings.join("?")
+    )
+    const lineSql = sqls.find((s: string) => s.includes(`"line_leads"`))
+    const siteSql = sqls.find((s: string) => s.includes(`"applications"`))
+    expect(lineSql).toContain(`x."status" <> 'follower'`)
+    expect(siteSql).not.toContain("follower")
+  })
+
   it("応募者の個人情報や紹介先の企業名の列を読まない", async () => {
     await GET(req(KEY))
     for (const call of prisma.$queryRaw.mock.calls) {
@@ -176,6 +187,25 @@ describe("resolvePeriod", () => {
     expect(resolvePeriod(new URLSearchParams(), now, 10)).toEqual({ asOf: "2026-12-09", fyStart: "2026-10" })
     expect(resolvePeriod(new URLSearchParams("asOf=2026-09-30"), now, 10)).toEqual({ asOf: "2026-09-30", fyStart: "2025-10" })
   })
+  it("暦にない日付・月は既定に戻す (500 にしない)", () => {
+    expect(resolvePeriod(new URLSearchParams("asOf=2026-13-01"), now, 10)).toEqual({ asOf: "2026-12-09", fyStart: "2026-10" })
+    expect(resolvePeriod(new URLSearchParams("asOf=2026-02-31"), now, 10)).toEqual({ asOf: "2026-12-09", fyStart: "2026-10" })
+    expect(resolvePeriod(new URLSearchParams("asOf=2026-11-30&fyStart=2026-00"), now, 10)).toEqual({ asOf: "2026-11-30", fyStart: "2026-10" })
+  })
+  it("24 か月より前の fyStart は既定に戻す (当月が monthly から落ちないように)", () => {
+    expect(resolvePeriod(new URLSearchParams("asOf=2026-12-09&fyStart=2020-01"), now, 10)).toEqual({ asOf: "2026-12-09", fyStart: "2026-10" })
+    expect(resolvePeriod(new URLSearchParams("asOf=2026-12-09&fyStart=2025-01"), now, 10)).toEqual({ asOf: "2026-12-09", fyStart: "2025-01" })
+    expect(resolvePeriod(new URLSearchParams("asOf=2026-12-09&fyStart=2024-12"), now, 10)).toEqual({ asOf: "2026-12-09", fyStart: "2026-10" })
+  })
+
+  it("期首月の設定が 1〜12 の整数でなければ 10 月に戻す", () => {
+    expect(fiscalStartMonthFrom("4")).toBe(4)
+    expect(fiscalStartMonthFrom("13")).toBe(10)
+    expect(fiscalStartMonthFrom("4.5")).toBe(10)
+    expect(fiscalStartMonthFrom(undefined)).toBe(10)
+    expect(resolvePeriod(new URLSearchParams("asOf=2026-12-09"), now, 13)).toEqual({ asOf: "2026-12-09", fyStart: "2026-10" })
+  })
+
   it("おかしな値・asOf より後の fyStart は既定に戻す", () => {
     expect(resolvePeriod(new URLSearchParams("asOf=x&fyStart=2027-01"), now, 10)).toEqual({ asOf: "2026-12-09", fyStart: "2026-10" })
   })

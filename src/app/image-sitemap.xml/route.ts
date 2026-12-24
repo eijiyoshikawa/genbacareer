@@ -56,7 +56,7 @@ export async function GET() {
         orderBy: { updatedAt: "desc" },
         take: 500,
       })
-      .catch(() => []),
+      .catch(() => null),
     prisma.company
       .findMany({
         where: { status: "approved", source: "direct" },
@@ -64,7 +64,7 @@ export async function GET() {
         orderBy: { createdAt: "desc" },
         take: 300,
       })
-      .catch(() => []),
+      .catch(() => null),
     prisma.article
       .findMany({
         where: publishedArticleFilter(),
@@ -72,8 +72,17 @@ export async function GET() {
         orderBy: { publishedAt: "desc" },
         take: 200,
       })
-      .catch(() => []),
+      .catch(() => null),
   ])
+
+  // DB エラー時に空の urlset を 200 + 24h キャッシュで返すと、検索エンジンが
+  // 画像を全削除扱いにし CDN にも残り続ける。503 でリトライさせる。
+  if (jobs === null || companies === null || articles === null) {
+    return new Response("Service Unavailable", {
+      status: 503,
+      headers: { "Cache-Control": "no-store", "Retry-After": "300" },
+    })
+  }
 
   const entries: ImageEntry[] = []
 

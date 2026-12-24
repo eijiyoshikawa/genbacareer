@@ -14,6 +14,7 @@
  */
 
 import { auth } from "@/lib/auth"
+import { isSeekerSession } from "@/lib/seeker-session"
 import { prisma } from "@/lib/db"
 import {
   checkRateLimit,
@@ -27,7 +28,7 @@ export const runtime = "nodejs"
 
 export async function GET(request: NextRequest) {
   const session = await auth()
-  if (!session?.user?.id) {
+  if (!isSeekerSession(session)) {
     return Response.json({ error: "ログインしてください" }, { status: 401 })
   }
 

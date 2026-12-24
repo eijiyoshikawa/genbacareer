@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db"
+import { revalidateAfterJobChange } from "@/lib/revalidate-public"
 
 /**
  * 有効期限切れ求人のクローズ + 自動再掲載 (auto_renew) 求人の延長
@@ -73,6 +74,9 @@ export async function GET(request: Request) {
   } catch (e) {
     errors.push(`close: ${e instanceof Error ? e.message : e}`)
   }
+
+  // ホーム (ISR 24h) のおすすめ求人に、掲載終了した求人が残らないようにする
+  if (closedCount > 0) revalidateAfterJobChange()
 
   console.info(
     `[cron/expire-jobs] renewed=${renewed}, closed=${closedCount}, errors=${errors.length}`

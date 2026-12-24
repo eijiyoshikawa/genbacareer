@@ -153,6 +153,19 @@ describe("紹介求人: 人事システムの求人を写す", () => {
     expect(skipped).toEqual({ ok: false, letJobId: LET_ID, reason: "not_construction" })
   })
 
+  it("警備の求人（交通誘導を含む）は取り込まない。仕事内容に交通誘導がある建設の求人は載せる", () => {
+    const c = (major: string | null, detail: string | null, title: string, description: string | null = null) =>
+      mapLetCategory({ jobCategoryMajor: major, jobCategoryDetail: detail, title, description })
+    // 本番で「土木」として最上位に載っていた求人
+    expect(c("技能工・職人", "その他", "【未経験OK/奈良県】警備スタッフ（交通誘導）", "道路工事の現場での車両・歩行者の誘導")).toBeNull()
+    expect(c("技能工・職人", "土工", "交通誘導警備員")).toBeNull()
+    expect(c("その他", "その他", "工事現場の警備員")).toBeNull()
+    // 建設の求人
+    expect(c("技能工・職人", "土工", "土木作業員", "掘削、舗装、交通誘導など")).toBe("civil")
+    expect(c("施工管理", "建築施工管理", "施工管理（警備会社の社屋新築）")).toBe("management")
+    expect(c("技能工・職人", "電気工", "機械警備の配線工事スタッフ")).toBe("electrical")
+  })
+
   it("都道府県が空・47 都道府県以外の求人は取り込まない", () => {
     expect(mapLetJob(parse({ prefecture: null }))).toMatchObject({ ok: false, reason: "no_prefecture" })
     expect(mapLetJob(parse({ prefecture: "関西" }))).toMatchObject({ ok: false, reason: "no_prefecture" })
@@ -281,10 +294,14 @@ describe("紹介求人: 取り込みの判定", () => {
 describe("紹介求人: 取り込みの実行", () => {
   type Row = { id: string; status: string; displayPriority: number; publishedAt: Date | null; rawData: unknown }
 
-  function fakePrisma(rows: Row[] = []) {
+  function fakePrisma(rows: Row[] = [], opts: { agencyStatus?: string } = {}) {
     const calls = { companyUpsert: [] as unknown[], create: [] as Array<{ data: Record<string, unknown> }>, update: [] as Array<{ where: { id: string }; data: Record<string, unknown> }>, updateMany: [] as unknown[] }
     const prisma = {
-      company: { upsert: vi.fn(async (a: unknown) => void calls.companyUpsert.push(a)) },
+      company: {
+        findUnique: vi.fn(async () => opts.agencyStatus ? { status: opts.agencyStatus } : null),
+        update: vi.fn(async () => ({})),
+        upsert: vi.fn(async (a: unknown) => { calls.companyUpsert.push(a); return { status: "approved" } }),
+      },
       job: {
         findMany: vi.fn(async () => rows),
         create: vi.fn(async (a: { data: Record<string, unknown> }) => void calls.create.push(a)),
@@ -358,6 +375,39 @@ describe("紹介求人: 取り込みの実行", () => {
     expect(calls.updateMany[0]).toMatchObject({ where: { id: { in: ["gone"] }, companyId: LET_AGENCY_COMPANY_ID, status: "active" }, data: { status: "closed" } })
   })
 
+  it("読めない行があるとき・一覧が空のときは、一覧に無い求人を閉じない (読めなかっただけの求人を一斉に終了させない)", async () => {
+    const live = { id: "live", status: "active", displayPriority: 0, publishedAt: now, rawData: null }
+    for (const jobs of [[raw(), { id: 123 }], []]) {
+      const { prisma, calls } = fakePrisma([live])
+      const stats = await importLetJobs(prisma, { fetchImpl: respond({ ok: true, jobs }), env, now })
+      expect(stats).toMatchObject({ configured: true, closed: 0 })
+      expect(calls.updateMany).toHaveLength(0)
+    }
+  })
+
+  it("届いた行がすべて掲載対象外のときは、一覧に無い求人を閉じない (表記変更で全件が一斉に終了しない)", async () => {
+    const live = { id: "live", status: "active", displayPriority: 0, publishedAt: now, rawData: null }
+    const { prisma, calls } = fakePrisma([live])
+    const stats = await importLetJobs(prisma, {
+      fetchImpl: respond({ ok: true, jobs: [raw({ prefecture: null })] }),
+      env,
+      now,
+    })
+    expect(stats).toMatchObject({ configured: true, closed: 0 })
+    expect(calls.updateMany).toHaveLength(0)
+  })
+
+  it("管理者が掲載元の企業を却下しているあいだは、承認に戻さず、作成・更新・掲載終了もしない", async () => {
+    const live = { id: "live", status: "closed", displayPriority: 0, publishedAt: now, rawData: null }
+    const { prisma, calls } = fakePrisma([live], { agencyStatus: "rejected" })
+    const stats = await importLetJobs(prisma, { fetchImpl: respond({ ok: true, jobs: [raw()] }), env, now })
+    expect(stats).toMatchObject({ configured: true, created: 0, updated: 0, closed: 0 })
+    expect(calls.companyUpsert).toHaveLength(0)
+    expect(calls.create).toHaveLength(0)
+    expect(calls.update).toHaveLength(0)
+    expect(calls.updateMany).toHaveLength(0)
+  })
+
   it("取得に失敗したとき・応答の形がおかしいときは、何も書き換えずにエラーにする (掲載中の求人を閉じない)", async () => {
     for (const fetchImpl of [respond({ ok: false, error: "unauthorized" }, 401), respond({ ok: false }, 200), respond("<html>", 200)]) {
       const { prisma, calls } = fakePrisma([{ id: "live", status: "active", displayPriority: 0, publishedAt: now, rawData: null }])
@@ -365,6 +415,28 @@ describe("紹介求人: 取り込みの実行", () => {
       expect(calls.companyUpsert).toHaveLength(0)
       expect(calls.updateMany).toHaveLength(0)
     }
+  })
+
+  it("人事システムが空の一覧を返したときは、掲載中の紹介求人を閉じない", async () => {
+    const { prisma, calls } = fakePrisma([{ id: "live", status: "active", displayPriority: 0, publishedAt: now, rawData: null }])
+    const stats = await importLetJobs(prisma, { fetchImpl: respond({ ok: true, jobs: [] }), env, now })
+    expect(stats).toMatchObject({ fetched: 0, closed: 0 })
+    expect(calls.updateMany).toHaveLength(0)
+  })
+
+  it("形の読めない 1 件は、ID が読めれば閉じずに残す (人事システムではまだ公開中)", async () => {
+    const brokenId = "22222222-2222-4222-8222-222222222222"
+    const { prisma, calls } = fakePrisma([
+      { id: letJobUuid(brokenId), status: "active", displayPriority: 0, publishedAt: now, rawData: null },
+      { id: "gone", status: "active", displayPriority: 0, publishedAt: now, rawData: null },
+    ])
+    const stats = await importLetJobs(prisma, {
+      fetchImpl: respond({ ok: true, jobs: [raw(), { ...raw({ id: brokenId }), title: null, headcount: "abc" }] }),
+      env,
+      now,
+    })
+    expect(stats).toMatchObject({ invalid: 1, closed: 1 })
+    expect(calls.updateMany[0]).toMatchObject({ where: { id: { in: ["gone"] } } })
   })
 
   it("1 件の書き込みに失敗しても残りは続け、失敗した件数を返す", async () => {

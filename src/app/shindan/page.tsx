@@ -2,7 +2,7 @@ import type { Metadata } from "next"
 import { ShindanClient } from "@/components/shindan/shindan-client"
 
 export const metadata: Metadata = {
-  title: "建設業 適職診断 | あなたに向いている職種は？ | ゲンバキャリア",
+  title: "建設業 適職診断 | あなたに向いている職種は？",
   description:
     "8つの質問に答えるだけで、建築・土木・電気・内装・施工管理・ドライバーなど、あなたに向いている建設業の職種が分かる無料診断。結果からそのまま求人を探せます。",
   alternates: { canonical: "/shindan" },

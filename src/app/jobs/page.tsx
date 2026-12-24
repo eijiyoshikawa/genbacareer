@@ -108,7 +108,7 @@ export async function generateMetadata({
   const parts: string[] = []
   if (params.prefecture) parts.push(params.prefecture)
   if (params.city) parts.push(params.city)
-  if (params.category) parts.push(getCategoryLabel(params.category))
+  if (params.category && isConstructionCategory(params.category)) parts.push(getCategoryLabel(params.category))
   const title =
     parts.length > 0
       ? `${parts.join(" ")}の建設業求人 | ゲンバキャリア`
@@ -119,7 +119,8 @@ export async function generateMetadata({
 
   // canonical はクエリ無しの /jobs に固定（カテゴリ別ページが個別 URL を持っているため）
   return {
-    title,
+    // サイト名は title に含めてあるので、layout の template で二重に付けさせない
+    title: { absolute: title },
     description,
     alternates: { canonical: "/jobs" },
     openGraph: { title, description },
@@ -156,6 +157,7 @@ export default async function JobsPage({ searchParams }: Props) {
 
   const salaryMinYen = parseManYenToYen(params.salary_min)
   const salaryMaxYen = parseManYenToYen(params.salary_max)
+  const salaryFilterActive = salaryMinYen !== null || salaryMaxYen !== null
   const dateWithinDays = parseDateWithin(params.date_within)
   const dateWithinThreshold = computeDateWithinThreshold(dateWithinDays)
   const sort =
@@ -226,8 +228,13 @@ export default async function JobsPage({ searchParams }: Props) {
       ],
     }),
     // 17.3 ブロック企業除外 / NG キーワード除外
-    ...((blockedCompanyIds.length > 0 || blockedKeywords.length > 0) && {
+    ...((salaryFilterActive || blockedCompanyIds.length > 0 || blockedKeywords.length > 0) && {
       AND: [
+        // 給与の絞り込みは「月給 X 万円」なので年収・時給・日給の求人を数値だけで
+        // 比較しない (/salary/[range] と同じ規則)。salaryType 不明は許容する。
+        ...(salaryFilterActive
+          ? [{ OR: [{ salaryType: "monthly" }, { salaryType: null }] }]
+          : []),
         // companyId が NULL の求人 (企業未紐付けのハローワーク求人) は `NOT IN` が
         // NULL になり丸ごと除外されてしまうため、NULL を明示的に許可する
         ...(blockedCompanyIds.length > 0

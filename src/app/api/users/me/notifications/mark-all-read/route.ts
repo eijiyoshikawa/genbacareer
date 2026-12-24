@@ -5,13 +5,14 @@
 
 import { type NextRequest } from "next/server"
 import { auth } from "@/lib/auth"
+import { isSeekerSession } from "@/lib/seeker-session"
 import { prisma } from "@/lib/db"
 
 export const dynamic = "force-dynamic"
 
 export async function POST(request: NextRequest) {
   const session = await auth()
-  if (!session?.user?.id) {
+  if (!isSeekerSession(session)) {
     if (request.headers.get("content-type")?.includes("form")) {
       return Response.redirect(new URL("/login", request.url), 303)
     }

@@ -246,6 +246,11 @@ export async function GET() {
   if (!me) {
     return Response.json({ error: "認証が必要です" }, { status: 401 })
   }
+  // 利用停止 (rejected) の企業には、採用した人の氏名を含む履歴を返さない
+  const suspended = await getSuspendedCompanyError(me.companyId)
+  if (suspended) {
+    return Response.json({ error: suspended }, { status: 403 })
+  }
 
   const rows = await prisma.earlyResignation.findMany({
     where: { companyId: me.companyId },

@@ -1,6 +1,7 @@
 import { type NextRequest } from "next/server"
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
+import { getSuspendedCompanyError } from "@/lib/company-auth"
 
 export async function GET(request: NextRequest) {
   const session = await auth()
@@ -18,6 +19,13 @@ export async function GET(request: NextRequest) {
     return Response.json({ error: "企業情報が見つかりません" }, { status: 403 })
   }
 
+  // 利用停止 (rejected) の企業には、ログイン中のセッションが残っていても
+  // 採用した応募者の氏名などを返さない (応募一覧・詳細・出力と同じ扱い)
+  const suspended = await getSuspendedCompanyError(companyId)
+  if (suspended) {
+    return Response.json({ error: suspended }, { status: 403 })
+  }
+
   const { searchParams } = request.nextUrl
   const page = Math.min(10_000, Math.max(1, Math.trunc(Number(searchParams.get("page"))) || 1))
   const perPage = 20
@@ -29,8 +37,13 @@ export async function GET(request: NextRequest) {
       skip: (page - 1) * perPage,
       take: perPage,
       include: {
+        // include だけだと応募の全列 (応募者のメッセージ・社内メモ・選考履歴・
+        // 内定時の給与スナップショット) まで返るので、課金履歴に要る列に絞る
         application: {
-          include: {
+          select: {
+            id: true,
+            status: true,
+            hiredAt: true,
             job: { select: { title: true } },
             user: { select: { name: true } },
           },

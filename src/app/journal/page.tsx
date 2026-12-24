@@ -11,7 +11,7 @@ import { Pagination } from "@/components/pagination"
 export const revalidate = 1800
 
 export const metadata: Metadata = {
-  title: "建設業マガジン | ゲンバキャリア",
+  title: "建設業マガジン",
   description:
     "建設業界で働く方に役立つ情報を発信。転職ガイド、資格情報、業界知識、体験談など 350 記事超を掲載。",
   alternates: { canonical: "/journal" },

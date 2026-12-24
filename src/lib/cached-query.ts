@@ -1,5 +1,6 @@
 import { unstable_cache } from "next/cache"
 import { after } from "next/server"
+import { noteDbError } from "./db"
 
 /**
  * 重い読み取りクエリの結果を Next.js の Data Cache に短時間だけ載せるヘルパー。
@@ -114,8 +115,12 @@ function runShared<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const promise = withMissLimit(fn).finally(() => {
     runningFns.delete(key)
   })
-  // 裏の更新として実行され、誰も待っていない場合でも未処理の rejection にしない
-  promise.catch(() => {})
+  // 裏の更新として実行され、誰も待っていない場合でも未処理の rejection にしない。
+  // 接続枯渇で失敗したら記録し、閲覧ログ等の後回しにできる DB アクセスを止める
+  // (裏更新の失敗は呼び出し側に届かないため、ここで拾わないと誰も記録しない)
+  promise.catch((error) => {
+    noteDbError(error)
+  })
   runningFns.set(key, promise)
   return promise
 }

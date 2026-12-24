@@ -42,7 +42,7 @@ export default async function JobFeedPage() {
     // 他の公開一覧と同じく建設業の求人だけを出す
     where: { status: "active", category: { in: [...CONSTRUCTION_CATEGORY_VALUES] } },
     // API (/api/jobs/feed) の続きの取得と同じ順序にする (id は同順位の決定用)
-    orderBy: [...buildPublicJobOrderBy("recommended"), { id: "asc" }],
+    orderBy: buildPublicJobOrderBy("recommended"),
     take: initialLimit,
     select: {
       id: true,

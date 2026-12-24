@@ -33,6 +33,7 @@ import {
   recordRunWithoutProgress,
 } from "@/lib/crawler/rotation-planner"
 import { prisma } from "@/lib/db"
+import { revalidateAfterJobChange } from "@/lib/revalidate-public"
 
 // 1 ページ ≒ 113 秒。pages=5 を許容するため 600 秒に拡張（Vercel Pro の serverless 上限内）。
 export const maxDuration = 600
@@ -151,6 +152,9 @@ export async function GET(request: Request) {
       dryRun: false,
       closeOrphans,
     })
+
+    // ホーム (ISR 24h) に掲載終了した求人が残らないようにする
+    if (stats.closed > 0) revalidateAfterJobChange()
 
     // ---- 4. 進捗テーブル更新（明示指定モードでも記録する） ----
     await recordBatchResult(prisma, {

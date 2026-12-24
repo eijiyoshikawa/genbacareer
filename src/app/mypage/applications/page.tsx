@@ -8,7 +8,6 @@ import { Pagination } from "@/components/pagination"
 import { ApplicationProgressBar } from "@/components/applications/progress-bar"
 import { WithdrawButton } from "@/components/applications/withdraw-button"
 import { HiringBonusRequestButton } from "@/components/mypage/hiring-bonus-request-button"
-import { StopPropagationWrapper } from "@/components/mypage/stop-propagation-wrapper"
 import { Skeleton } from "@/components/ui/skeleton"
 import { isPlanEligibleForBonus } from "@/lib/plans"
 import type { Metadata } from "next"
@@ -195,29 +194,29 @@ async function ApplicationsList({
                 <div className="mt-4 border-t pt-3">
                   <ApplicationProgressBar status={app.status} />
                 </div>
-
-                <div className="mt-3 flex items-center justify-between gap-2">
-                  <p className="text-xs text-gray-400">
-                    応募日: {app.createdAt.toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo" })}
-                  </p>
-                  <div className="flex items-center gap-2">
-                    {app.status === "hired" &&
-                      isPlanEligibleForBonus(app.job?.company?.planType) && (
-                        <StopPropagationWrapper>
-                          <HiringBonusRequestButton
-                            applicationId={app.id}
-                            alreadyRequested={bonusApplicationIds.has(app.id)}
-                          />
-                        </StopPropagationWrapper>
-                      )}
-                    <WithdrawButton
-                      applicationId={app.id}
-                      status={app.status}
-                      createdAt={app.createdAt.toISOString()}
-                    />
-                  </div>
-                </div>
               </Link>
+              {/* 操作ボタンはリンクの外に置く。以前は <Link> の中にあり、お祝い金申請の
+                  ダイアログ内のクリックが親の preventDefault で打ち消されて
+                  「申請する」を押しても送信されなかった。 */}
+              <div className="flex items-center justify-between gap-2 border border-t-0 bg-white px-4 py-3">
+                <p className="text-xs text-gray-400">
+                  応募日: {app.createdAt.toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo" })}
+                </p>
+                <div className="flex items-center gap-2">
+                  {app.status === "hired" &&
+                    isPlanEligibleForBonus(app.job?.company?.planType) && (
+                      <HiringBonusRequestButton
+                        applicationId={app.id}
+                        alreadyRequested={bonusApplicationIds.has(app.id)}
+                      />
+                    )}
+                  <WithdrawButton
+                    applicationId={app.id}
+                    status={app.status}
+                    createdAt={app.createdAt.toISOString()}
+                  />
+                </div>
+              </div>
               {showInterview && app.interviewAt && (
                 <div className="border border-t-0 bg-violet-50 px-4 py-3 text-sm text-gray-800">
                   <p className="font-semibold text-violet-900">面接の予定</p>
