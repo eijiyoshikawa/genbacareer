@@ -49,6 +49,8 @@ export function SegmentBroadcastClient({
         const res = await fetch(`/api/admin/segments/preview?${sp.toString()}`)
         const j = await res.json().catch(() => null)
         if (j && typeof j.total === "number") setPreview({ total: j.total, bound: j.bound })
+        // 取得できなかったら、変更前の条件の件数を残さない (件数が無い間は配信ボタンも押せない)
+        else setPreview(null)
       } finally {
         setPreviewLoading(false)
       }

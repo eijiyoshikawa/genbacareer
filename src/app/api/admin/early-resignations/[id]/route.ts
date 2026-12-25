@@ -58,6 +58,14 @@ async function logResignationAction(
   })
 }
 
+/** 承認と却下がほぼ同時に押されたとき、後の操作で前の結果 (返金の可否) を上書きしない。 */
+function conflict(): Response {
+  return Response.json(
+    { error: "他の操作でステータスが変更されました。再読み込みしてください" },
+    { status: 409 },
+  )
+}
+
 const patchSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("approve"),
@@ -114,8 +122,8 @@ export async function PATCH(
           { status: 409 },
         )
       }
-      await prisma.earlyResignation.update({
-        where: { id },
+      const updated = await prisma.earlyResignation.updateMany({
+        where: { id, status: "reported" },
         data: {
           status: "approved",
           adminNote: parsed.data.adminNote ?? null,
@@ -123,6 +131,7 @@ export async function PATCH(
           approvedAt: now,
         },
       })
+      if (updated.count === 0) return conflict()
       await logResignationAction(me, id, "approve", row.status, "approved", parsed.data.adminNote)
       return Response.json({ ok: true })
     }
@@ -133,8 +142,8 @@ export async function PATCH(
           { status: 409 },
         )
       }
-      await prisma.earlyResignation.update({
-        where: { id },
+      const updated = await prisma.earlyResignation.updateMany({
+        where: { id, status: "reported" },
         data: {
           status: "rejected",
           adminNote: parsed.data.adminNote,
@@ -142,6 +151,7 @@ export async function PATCH(
           rejectedAt: now,
         },
       })
+      if (updated.count === 0) return conflict()
       await logResignationAction(me, id, "reject", row.status, "rejected", parsed.data.adminNote)
       return Response.json({ ok: true })
     }
@@ -152,14 +162,15 @@ export async function PATCH(
           { status: 409 },
         )
       }
-      await prisma.earlyResignation.update({
-        where: { id },
+      const updated = await prisma.earlyResignation.updateMany({
+        where: { id, status: "approved" },
         data: {
           status: "invoiced",
           mfCreditNoteId: parsed.data.mfCreditNoteId ?? null,
           invoicedAt: now,
         },
       })
+      if (updated.count === 0) return conflict()
       await logResignationAction(me, id, "mark_invoiced", row.status, "invoiced")
       return Response.json({ ok: true })
     }

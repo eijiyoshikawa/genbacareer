@@ -438,3 +438,26 @@ describe("generateJobPostingSchema", () => {
     expect(identifier.value).toBe("HW-12345")
   })
 })
+
+describe("説明文が無い求人の構造化データ", () => {
+  it("雇用形態を内部コードではなく日本語で書く", () => {
+    const schema = generateJobPostingSchema({
+      id: "x",
+      title: "型枠大工",
+      description: null,
+      category: "construction",
+      employmentType: "full_time",
+      salaryMin: null,
+      salaryMax: null,
+      salaryType: null,
+      prefecture: "東京都",
+      city: null,
+      address: null,
+      publishedAt: null,
+      createdAt: new Date("2026-01-01"),
+      company: null,
+    })
+    expect(schema.description).toContain("雇用形態: フルタイム")
+    expect(schema.description).not.toContain("full_time")
+  })
+})

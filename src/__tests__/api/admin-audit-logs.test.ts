@@ -34,7 +34,7 @@ const mocks = vi.hoisted(() => ({
   },
   earlyResignation: {
     findUnique: vi.fn(),
-    update: vi.fn(async () => ({})),
+    updateMany: vi.fn(async () => ({ count: 1 })),
   },
 }))
 
@@ -241,5 +241,17 @@ describe("運営操作の監査ログ", () => {
       action: "reject",
       diff: { previousStatus: "reported", newStatus: "rejected", adminNote: "在籍期間が対象外" },
     })
+  })
+
+  it("戻入申請: 先に別の操作で処理されていたら上書きせず 409 を返す", async () => {
+    mocks.earlyResignation.findUnique.mockResolvedValueOnce({ id: "er-1", status: "reported" })
+    mocks.earlyResignation.updateMany.mockResolvedValueOnce({ count: 0 })
+
+    const res = await patchEarlyResignation(
+      jsonRequest({ action: "approve" }, "PATCH"),
+      params("er-1")
+    )
+
+    expect(res.status).toBe(409)
   })
 })

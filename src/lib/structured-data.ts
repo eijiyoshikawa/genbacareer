@@ -1,3 +1,5 @@
+import { employmentTypeLabel } from "@/lib/jobs-api/format"
+
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL ?? "https://www.genbacareer.jp"
 
 /**
@@ -185,7 +187,7 @@ function buildFallbackDescription(job: JobInput): string {
   const industry = CATEGORY_TO_INDUSTRY[job.category]
   if (industry) parts.push(`業種: ${industry}`)
   if (job.employmentType && EMPLOYMENT_TYPE_MAP[job.employmentType]) {
-    parts.push(`雇用形態: ${job.employmentType}`)
+    parts.push(`雇用形態: ${employmentTypeLabel(job.employmentType)}`)
   }
   if (job.businessContent) parts.push(job.businessContent)
   return parts.join("。 ")

@@ -61,7 +61,12 @@ async function aggregateRanking(opts: {
       // 詳細ページ (/companies/[id]) は直接掲載企業のみ公開。HelloWork 由来の
       // 企業を混ぜるとリンク先が 404 になり、take の対象も不定になる。
       source: "direct",
-      ...(opts.industry ? { industry: opts.industry } : {}),
+      // 絞り込みの値は求人の職種コード (construction など)。Company.industry は
+      // 「建築工事業」のような自由入力なので比べても一致せず、常に 0 件だった。
+      // その職種の求人を掲載中の企業で絞る。
+      ...(opts.industry
+        ? { jobs: { some: { status: "active", category: opts.industry } } }
+        : {}),
       ...(opts.prefecture ? { prefecture: opts.prefecture } : {}),
     },
     select: {
@@ -170,7 +175,7 @@ export default async function CompanyRankingPage(props: {
             >
               全業界
             </Link>
-            {CATEGORIES.map((c) => (
+            {CATEGORIES.filter((c) => c.value !== "other").map((c) => (
               <Link
                 key={c.value}
                 href={`/companies/ranking?tab=industry&industry=${c.value}`}

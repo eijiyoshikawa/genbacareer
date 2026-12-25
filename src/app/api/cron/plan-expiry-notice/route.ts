@@ -37,6 +37,8 @@ export async function GET(request: Request) {
 
   const companies = await prisma.company.findMany({
     where: {
+      // 利用停止 (rejected) の企業に「継続をご希望の場合は」と案内しない
+      status: { not: "rejected" },
       planType: { in: ["monthly_12", "monthly_24", "sns_client"] },
       planPaidUntil: { gt: now, lte: threshold },
       planExpiryNotifiedAt: null,

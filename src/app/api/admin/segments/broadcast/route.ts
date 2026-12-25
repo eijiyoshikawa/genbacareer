@@ -23,6 +23,7 @@ import { isMessagingConfigured, pushMessage, type LineMessage } from "@/lib/line
 import { buildJobRecommendationFlex } from "@/lib/line-flex-builders"
 import { resolveSegment, type Segment } from "@/lib/segment"
 import { LEAD_STATUSES } from "@/lib/line-lead-status"
+import { CONSTRUCTION_CATEGORY_VALUES } from "@/lib/categories"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
@@ -79,11 +80,27 @@ export async function POST(request: NextRequest) {
 
   // セグメント絞り込み（lineBound=true で必須化）
   const segment: Segment = { ...body.segment, lineBound: true }
-  const leads = await resolveSegment(segment, 1000)
+  let leads: Awaited<ReturnType<typeof resolveSegment>>
+  try {
+    leads = await resolveSegment(segment, 1000)
+  } catch (e) {
+    console.error(`[broadcast] segment failed: ${e instanceof Error ? e.message : e}`)
+    return Response.json(
+      {
+        error: "segment_unavailable",
+        message: "配信先を確認できなかったため、配信を中止しました。時間をおいてもう一度お試しください。",
+      },
+      { status: 503 }
+    )
+  }
   // 対象 lead 取得
   const jobs = await prisma.job
     .findMany({
-      where: { id: { in: body.jobIds }, status: "active" },
+      where: {
+        id: { in: body.jobIds },
+        status: "active",
+        category: { in: [...CONSTRUCTION_CATEGORY_VALUES] },
+      },
       select: {
         id: true,
         title: true,
@@ -162,7 +179,7 @@ export async function POST(request: NextRequest) {
 
   return Response.json({
     success: true,
-    targetCount: leads.length,
+    targetCount: targets.length,
     successCount: success,
     failureCount: failure,
     skippedCount: skipped,

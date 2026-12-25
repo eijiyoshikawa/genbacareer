@@ -111,12 +111,16 @@ export async function GET(request: NextRequest) {
 
   // 4. 紐付け
   const email = (session?.user as { email?: string } | undefined)?.email ?? null
-  await bindLineUserToAccount({
-    userId: sessionUserId,
-    lineUserId: sub,
-    displayName,
-    email,
-  })
+  try {
+    await bindLineUserToAccount({
+      userId: sessionUserId,
+      lineUserId: sub,
+      displayName,
+      email,
+    })
+  } catch {
+    return fail(request, "bind_failed")
+  }
 
   // Cookie を破棄して完了画面へ（new Response でヘッダを組み立てる）
   return new Response(null, {

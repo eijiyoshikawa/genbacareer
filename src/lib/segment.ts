@@ -105,7 +105,8 @@ export async function resolveSegment(
       distinct: ["lineUserId"],
       select: { lineUserId: true },
     })
-    .catch(() => [] as Array<{ lineUserId: string | null }>)
+  // ↑ 取得に失敗したら例外のまま止める。空とみなして続けると、配信停止を希望した
+  //   人にも配信してしまう (送ったものは取り消せない)。
   const optedOutLineUserIds = optedOutRows
     .map((r) => r.lineUserId)
     .filter((v): v is string => !!v)
@@ -143,6 +144,7 @@ export async function countSegment(segment: Segment): Promise<{ total: number; b
   const rows = await resolveSegment(segment, 5000)
   return {
     total: rows.length,
-    bound: rows.filter((r) => !!r.lineUserId).length,
+    // 配信は 1 人 1 通 (応募ごとの行ではない) なので、人数で数える
+    bound: new Set(rows.map((r) => r.lineUserId).filter(Boolean)).size,
   }
 }

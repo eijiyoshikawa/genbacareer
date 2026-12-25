@@ -95,9 +95,12 @@ export async function bindLineUserToAccount(input: {
     )
   await prisma.user
     .update({ where: { id: userId }, data: { lineUserId } })
-    .catch((e) =>
-      console.warn(`[line-link] user update failed: ${e instanceof Error ? e.message : e}`)
-    )
+    // 保存できなければ連携は成立していない。握りつぶすと、マイページに
+    // 「連携が完了しました」と出るのに通知が一通も届かない。呼び出し側で失敗として扱う。
+    .catch((e) => {
+      console.error(`[line-link] user update failed: ${e instanceof Error ? e.message : e}`)
+      throw e
+    })
 
   // 2. LineLead 側へ反映（既存があれば更新、無ければフォロワー作成）
   const existing = await prisma.lineLead

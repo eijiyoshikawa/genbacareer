@@ -8,6 +8,7 @@
 import { prisma } from "@/lib/db"
 import {
   CONSTRUCTION_CATEGORY_VALUES,
+  getCategoryLabel,
   isConstructionCategory,
 } from "@/lib/categories"
 
@@ -135,7 +136,7 @@ export function formatSearchLabel(input: SavedSearchInput): string {
   const parts: string[] = []
   if (input.prefecture) parts.push(input.prefecture)
   if (input.city) parts.push(input.city)
-  if (input.category) parts.push(input.category)
+  if (input.category) parts.push(getCategoryLabel(input.category))
   if (input.q) parts.push(`「${input.q}」`)
   if (input.salaryMin)
     parts.push(`${(input.salaryMin / 10000).toFixed(0)} 万円〜`)
