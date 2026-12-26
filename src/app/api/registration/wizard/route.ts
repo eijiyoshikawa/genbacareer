@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server"
+import { after, NextResponse } from "next/server"
 import { z } from "zod"
 import { hashSync } from "bcryptjs"
 import { prisma } from "@/lib/db"
@@ -128,15 +128,17 @@ export async function POST(request: Request) {
     })
 
     // イベント計測
-    void trackEvent({
-      name: "wizard_register",
-      payload: {
-        userId: user.id,
-        hasExperience:
-          (answers.experiencedSubcategories?.length ?? 0) > 0,
-        desiredPrefCount: answers.desiredPrefectures?.length ?? 0,
-      },
-    })
+    after(() =>
+      trackEvent({
+        name: "wizard_register",
+        payload: {
+          userId: user.id,
+          hasExperience:
+            (answers.experiencedSubcategories?.length ?? 0) > 0,
+          desiredPrefCount: answers.desiredPrefectures?.length ?? 0,
+        },
+      })
+    )
 
     return NextResponse.json({
       ok: true,

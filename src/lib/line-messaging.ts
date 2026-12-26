@@ -120,8 +120,12 @@ export type FlexMessage = {
 
 export type LineMessage = TextMessage | FlexMessage
 
+const LINE_API_TIMEOUT_MS = 10_000
+
 async function callApi(path: string, init: RequestInit, base = API_BASE): Promise<Response> {
   return fetch(`${base}${path}`, {
+    // LINE の応答が返らないとき、1 件の待ちで一斉配信や cron 全体が止まらないようにする
+    signal: AbortSignal.timeout(LINE_API_TIMEOUT_MS),
     ...init,
     headers: {
       Authorization: `Bearer ${getToken()}`,

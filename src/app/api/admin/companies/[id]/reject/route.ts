@@ -90,7 +90,7 @@ export async function POST(
   if (closedJobs.count > 0) revalidateAfterJobChange({ companyId: id })
 
   const actor = await buildActorFromSession()
-  void logAudit({
+  await logAudit({
     ...actor,
     resourceType: "company",
     resourceId: id,

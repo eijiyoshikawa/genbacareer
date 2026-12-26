@@ -1,3 +1,4 @@
+import { after } from "next/server"
 import { cache } from "react"
 import { notFound } from "next/navigation"
 import Link from "next/link"
@@ -104,15 +105,17 @@ export default async function ArticlePage({ params }: Props) {
   }
 
   // 13.4 trackEvent("view_article")
-  void trackEvent({
-    name: "view_article",
-    payload: {
-      articleId: article.id,
-      slug: article.slug,
-      category: article.category,
-      subcategory: article.subcategory,
-    },
-  })
+  after(() =>
+    trackEvent({
+      name: "view_article",
+      payload: {
+        articleId: article.id,
+        slug: article.slug,
+        category: article.category,
+        subcategory: article.subcategory,
+      },
+    })
+  )
 
   // 関連求人 CTA: subcategory が CATEGORIES.value に該当すればその category の active 求人 3 件
   // 建設 9 カテゴリのみ (other は対象外)

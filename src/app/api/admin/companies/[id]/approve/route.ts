@@ -59,7 +59,7 @@ export async function POST(
 
   // 監査ログ
   const actor = await buildActorFromSession()
-  void logAudit({
+  await logAudit({
     ...actor,
     resourceType: "company",
     resourceId: id,

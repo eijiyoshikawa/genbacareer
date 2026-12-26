@@ -195,17 +195,19 @@ export async function POST(request: NextRequest) {
   const recommendedJobs = await findRelatedJobs(job.id, 3).catch(() => [])
 
   // 13.4 独自イベントトラッキング
-  void trackEvent({
-    name: "apply_submit",
-    sessionId,
-    payload: {
-      jobId: job.id,
-      leadId,
-      category: job.category,
-      prefecture: job.prefecture,
-      utmSource: utm.source,
-    },
-  })
+  after(() =>
+    trackEvent({
+      name: "apply_submit",
+      sessionId,
+      payload: {
+        jobId: job.id,
+        leadId,
+        category: job.category,
+        prefecture: job.prefecture,
+        utmSource: utm.source,
+      },
+    })
+  )
 
   return Response.json({
     success: true,

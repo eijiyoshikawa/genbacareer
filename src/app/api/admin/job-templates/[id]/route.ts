@@ -79,7 +79,7 @@ export async function PATCH(
       data: parsed.data,
     })
     const actor = await buildActorFromSession()
-    void logAudit({
+    await logAudit({
       ...actor,
       resourceType: "job_template",
       resourceId: id,
@@ -107,7 +107,7 @@ export async function DELETE(
       .catch(() => null)
     await prisma.jobTemplate.delete({ where: { id } })
     const actor = await buildActorFromSession()
-    void logAudit({
+    await logAudit({
       ...actor,
       resourceType: "job_template",
       resourceId: id,

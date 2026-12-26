@@ -26,7 +26,8 @@ import { LEAD_STATUSES } from "@/lib/line-lead-status"
 import { CONSTRUCTION_CATEGORY_VALUES } from "@/lib/categories"
 
 export const dynamic = "force-dynamic"
-export const maxDuration = 60
+// 最大 5000 人へ 10 件ずつ送るため、60 秒では途中で打ち切られうる
+export const maxDuration = 300
 
 
 const segmentSchema = z
@@ -82,7 +83,7 @@ export async function POST(request: NextRequest) {
   const segment: Segment = { ...body.segment, lineBound: true }
   let leads: Awaited<ReturnType<typeof resolveSegment>>
   try {
-    leads = await resolveSegment(segment, 1000)
+    leads = await resolveSegment(segment)
   } catch (e) {
     console.error(`[broadcast] segment failed: ${e instanceof Error ? e.message : e}`)
     return Response.json(

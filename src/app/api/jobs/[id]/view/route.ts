@@ -121,17 +121,19 @@ export async function POST(
   }
 
   // 13.4 独自イベントトラッキング (AnalyticsEvent への記録)
-  void trackEvent({
-    name: "view_job",
-    userId,
-    sessionId,
-    payload: {
-      jobId: id,
-      utmSource: utm.source,
-      utmMedium: utm.medium,
-      utmCampaign: utm.campaign,
-    },
-  })
+  after(() =>
+    trackEvent({
+      name: "view_job",
+      userId,
+      sessionId,
+      payload: {
+        jobId: id,
+        utmSource: utm.source,
+        utmMedium: utm.medium,
+        utmCampaign: utm.campaign,
+      },
+    })
+  )
 
   return Response.json({ ok: true })
 }

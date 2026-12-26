@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { hashSync } from "bcryptjs";
 import { Prisma } from "@prisma/client";
@@ -120,14 +120,22 @@ export async function POST(request: Request) {
     });
 
     // 13.4 独自イベントトラッキング
-    void trackEvent({
-      name: "register_complete",
-      userId: user.id,
-      payload: { prefecture, authProvider: "email" },
-    });
+    after(() =>
+      trackEvent({
+        name: "register_complete",
+        userId: user.id,
+        payload: { prefecture, authProvider: "email" },
+      })
+    );
 
     // ポイント制度: 初回登録ボーナス（1 回のみ・日次上限の対象外）。失敗は握りつぶす。
-    void awardSignupBonus(user.id).catch(() => {});
+    // void のままだと Vercel では応答後に関数が止まり、付与が落ちることがあるので待つ
+    // (ウィザード登録・OAuth 登録と同じ)。
+    await awardSignupBonus(user.id).catch((e) => {
+      console.warn(
+        `[points] signup bonus failed: ${e instanceof Error ? e.message : e}`
+      );
+    });
 
     try {
       await sendEmailVerificationEmail(email, verificationToken);

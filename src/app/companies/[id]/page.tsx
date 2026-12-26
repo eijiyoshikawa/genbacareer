@@ -1,3 +1,4 @@
+import { after } from "next/server"
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
 import Link from "next/link"
@@ -256,15 +257,17 @@ export default async function CompanyDetailPage({ params }: Props) {
   const jobs = fetchedJobs.slice(0, JOBS_SHOWN)
 
   // 13.4 独自イベントトラッキング (view_company)
-  void trackEvent({
-    name: "view_company",
-    payload: {
-      companyId: company.id,
-      industry: company.industry,
-      prefecture: company.prefecture,
-      jobsCount: jobs.length,
-    },
-  })
+  after(() =>
+    trackEvent({
+      name: "view_company",
+      payload: {
+        companyId: company.id,
+        industry: company.industry,
+        prefecture: company.prefecture,
+        jobsCount: jobs.length,
+      },
+    })
+  )
 
   const breadcrumb = {
     "@context": "https://schema.org",

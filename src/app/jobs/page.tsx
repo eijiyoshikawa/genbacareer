@@ -1,3 +1,4 @@
+import { after } from "next/server"
 import { prisma } from "@/lib/db"
 import { JobCard } from "@/components/jobs/job-card"
 import { assignDefaultJobImages } from "@/lib/default-job-images"
@@ -452,17 +453,19 @@ export default async function JobsPage({ searchParams }: Props) {
   })
 
   // 13.4 独自イベントトラッキング（同じデータを AnalyticsEvent にも記録）
-  if (!isBot) void trackEvent({
-    name: "search",
-    payload: {
-      query: params.q ?? null,
-      prefecture: params.prefecture ?? null,
-      category: params.category ?? null,
-      employmentType: params.employment_type ?? null,
-      salaryMin: params.salary_min ?? null,
-      resultCount: total,
-    },
-  })
+  if (!isBot) after(() =>
+    trackEvent({
+      name: "search",
+      payload: {
+        query: params.q ?? null,
+        prefecture: params.prefecture ?? null,
+        category: params.category ?? null,
+        employmentType: params.employment_type ?? null,
+        salaryMin: params.salary_min ?? null,
+        resultCount: total,
+      },
+    })
+  )
 
   const cities = params.prefecture ? AREAS[params.prefecture] ?? [] : []
   const hasFilters = !!(

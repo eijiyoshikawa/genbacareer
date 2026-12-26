@@ -6,7 +6,7 @@
  * 重複追加は 200 idempotent。trackEvent("interest_click") も飛ばす。
  */
 
-import { type NextRequest } from "next/server"
+import { after, type NextRequest } from "next/server"
 import { auth } from "@/lib/auth"
 import { isSeekerSession } from "@/lib/seeker-session"
 import { prisma } from "@/lib/db"
@@ -48,11 +48,13 @@ export async function POST(
     await prisma.jobInterest.create({
       data: { userId: session.user.id, jobId },
     })
-    void trackEvent({
-      name: "interest_click",
-      userId: session.user.id,
-      payload: { jobId },
-    })
+    after(() =>
+      trackEvent({
+        name: "interest_click",
+        userId: session.user.id,
+        payload: { jobId },
+      })
+    )
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
     if (!msg.toLowerCase().includes("unique")) {

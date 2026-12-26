@@ -98,7 +98,7 @@ export async function POST(request: NextRequest) {
       },
     })
     const actor = await buildActorFromSession()
-    void logAudit({
+    await logAudit({
       ...actor,
       resourceType: "job_template",
       resourceId: created.id,

@@ -29,6 +29,13 @@ export interface Segment {
   createdSinceDays?: number // 過去 N 日以内
 }
 
+/**
+ * 1 回の配信で対象にする lead 行の上限。配信予定数 (countSegment) と実際の配信は
+ * 必ず同じ上限を使う。以前は予定数が 5000 行・配信が 1000 行で、1000 行を超えると
+ * 古い応募者に何の表示もなく届いていなかった。
+ */
+export const SEGMENT_MAX_ROWS = 5000
+
 export function isLeadStatusValue(v: string): v is LeadStatus {
   return (LEAD_STATUSES as readonly string[]).includes(v)
 }
@@ -49,7 +56,7 @@ interface LeadRowForBroadcast {
  */
 export async function resolveSegment(
   segment: Segment,
-  limit = 500
+  limit = SEGMENT_MAX_ROWS
 ): Promise<LeadRowForBroadcast[]> {
   // 配信オプトアウト済みは常に除外（運用上の鉄則）
   const where: Prisma.LineLeadWhereInput = { optedOut: false }
@@ -89,7 +96,6 @@ export async function resolveSegment(
         select: { sessionId: true },
         take: 5000,
       })
-      .catch(() => [] as Array<{ sessionId: string | null }>)
     const sids = rows.map((r) => r.sessionId).filter((s): s is string => !!s)
     if (sids.length === 0) return []
     where.sessionId = { in: sids }
@@ -136,12 +142,12 @@ export async function resolveSegment(
         jobId: true,
       },
     })
-    .catch(() => [] as LeadRowForBroadcast[])
+  // ↑ 取得失敗を 0 件とみなすと「0 人に配信成功」と表示されるため、例外のまま返す
 }
 
 /** セグメント条件にマッチする lead 数を高速にカウント。 */
 export async function countSegment(segment: Segment): Promise<{ total: number; bound: number }> {
-  const rows = await resolveSegment(segment, 5000)
+  const rows = await resolveSegment(segment)
   return {
     total: rows.length,
     // 配信は 1 人 1 通 (応募ごとの行ではない) なので、人数で数える
