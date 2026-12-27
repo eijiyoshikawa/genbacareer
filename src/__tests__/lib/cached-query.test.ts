@@ -46,6 +46,27 @@ describe("cachedQuery", () => {
     expect(isDbUnderPressure()).toBe(false)
   })
 
+  it("lets light queries run while heavy queries hold every slot", async () => {
+    const { cachedQuery } = await import("@/lib/cached-query")
+    const heavy = [deferred(), deferred(), deferred()]
+    const pending = heavy.map((d, i) => cachedQuery([`heavy-${i}`], 60, () => d.promise))
+    const queued = vi.fn(async () => "queued")
+    const q = cachedQuery(["queued"], 60, queued)
+    expect(await cachedQuery(["light"], 60, async () => "light", { light: true })).toBe("light")
+    expect(queued).not.toHaveBeenCalled()
+    heavy.forEach((d) => d.resolve("done"))
+    await Promise.all(pending)
+    expect(await q).toBe("queued")
+  })
+
+  it("still gives up on a light query that never answers", async () => {
+    const { cachedQuery, CachedQueryBusyError } = await import("@/lib/cached-query")
+    const p = cachedQuery(["stuck"], 60, () => new Promise<string>(() => {}), { light: true })
+    const assertion = expect(p).rejects.toBeInstanceOf(CachedQueryBusyError)
+    await vi.advanceTimersByTimeAsync(25_000)
+    await assertion
+  })
+
   it("shares one execution between concurrent calls with the same key", async () => {
     const { cachedQuery } = await import("@/lib/cached-query")
     const d = deferred()

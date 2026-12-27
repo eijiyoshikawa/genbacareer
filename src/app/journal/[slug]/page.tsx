@@ -4,6 +4,7 @@ import { notFound } from "next/navigation"
 import Link from "next/link"
 import { buildPublicJobOrderBy } from "@/lib/job-sort"
 import { prisma, withDbRetry, isDbUnderPressure } from "@/lib/db"
+import { cachedQuery } from "@/lib/cached-query"
 import { publishedArticleFilter } from "@/lib/articles"
 import { ChevronRight } from "lucide-react"
 import { Buildings, Clock, ArrowLeft, ArrowRight, Tag } from "@phosphor-icons/react/dist/ssr"
@@ -23,22 +24,117 @@ import { CATEGORY_LABELS } from "@/lib/article-categories"
 
 const SITE_URL = process.env.NEXT_PUBLIC_BASE_URL ?? "https://www.genbacareer.jp"
 
-// 記事詳細は 1 時間単位の ISR で十分（更新頻度低）。
-export const revalidate = 3600
-
 type Props = {
   params: Promise<{ slug: string }>
 }
 
-// メタデータと本体で同じ記事を別々に取得しており、1 表示で接続を 2 本使っていた
-// (求人詳細と同じ)。同一リクエスト内では 1 回の取得を共有する。
-const loadArticle = cache((slug: string) =>
-  withDbRetry(() =>
-    prisma.article.findFirst({
-      where: { slug, ...publishedArticleFilter() },
-    })
+/** 記事と関連情報のキャッシュ秒数。マガジン一覧と揃える。 */
+const ARTICLE_CACHE_SECONDS = 300
+
+/**
+ * 公開中の記事を 1 件返す。無ければ null。
+ *
+ * generateStaticParams の無い動的ルートでは `export const revalidate` を書いても
+ * ISR にならず、1 表示ごとに記事・関連求人・関連記事・前後の記事で最大 5 本の
+ * クエリが走っていた。巡回が集中すると接続を使い切る一因で、枯渇中は記事が
+ * 60 秒待った末にエラーになっていた (2026-12-27 03:23-03:28 UTC)。
+ * 短時間キャッシュし、期限切れ後も更新に失敗する間は前回の内容を出す。
+ * 管理画面での編集・削除は revalidatePath(`/journal/[slug]`) で即時に反映される。
+ *
+ * 予約投稿だけは、公開時刻の前に開かれていると最大 5 分ほど遅れて表示される。
+ * React の cache() は、メタデータと本体で 1 回の取得を共有するため。
+ */
+const loadArticle = cache(async (slug: string) => {
+  const row = await cachedQuery(
+    ["article-detail", slug],
+    ARTICLE_CACHE_SECONDS,
+    () =>
+      withDbRetry(() =>
+        prisma.article.findFirst({
+          where: { slug, ...publishedArticleFilter() },
+        })
+      ),
+    { light: true }
   )
-)
+  if (!row) return null
+  // キャッシュ経由の日時は文字列で返るため Date に戻す
+  return {
+    ...row,
+    publishedAt: row.publishedAt ? new Date(row.publishedAt) : null,
+    updatedAt: new Date(row.updatedAt),
+  }
+})
+
+type LoadedArticle = NonNullable<Awaited<ReturnType<typeof loadArticle>>>
+
+/** 記事下の関連求人・関連記事・前後の記事。接続を取り合わないよう順に取得する。 */
+async function loadArticleExtras(article: LoadedArticle) {
+  // 関連求人 CTA: subcategory が建設 9 カテゴリに該当すれば、その職種の掲載中求人 3 件
+  const relatedJobs = (CONSTRUCTION_CATEGORY_VALUES as readonly string[]).includes(
+    article.subcategory ?? ""
+  )
+    ? await prisma.job.findMany({
+        where: { status: "active", category: article.subcategory! },
+        orderBy: buildPublicJobOrderBy("recommended"),
+        take: 3,
+        select: {
+          id: true,
+          title: true,
+          category: true,
+          employmentType: true,
+          salaryMin: true,
+          salaryMax: true,
+          salaryType: true,
+          prefecture: true,
+          city: true,
+          source: true,
+          tags: true,
+          company: { select: { name: true, logoUrl: true, gbizData: true } },
+        },
+      })
+    : []
+
+  const related = await prisma.article.findMany({
+    where: {
+      ...publishedArticleFilter(),
+      category: article.category,
+      id: { not: article.id },
+    },
+    select: { slug: true, title: true, publishedAt: true },
+    orderBy: { publishedAt: "desc" },
+    take: 5,
+  })
+
+  // 前後の記事 (publishedAt 順、同カテゴリ内)
+  const prevArticle = article.publishedAt
+    ? await prisma.article.findFirst({
+        where: {
+          ...publishedArticleFilter(),
+          category: article.category,
+          publishedAt: { lt: article.publishedAt },
+        },
+        orderBy: { publishedAt: "desc" },
+        select: { slug: true, title: true },
+      })
+    : null
+  const nextArticle = article.publishedAt
+    ? await prisma.article.findFirst({
+        where: {
+          ...publishedArticleFilter(),
+          category: article.category,
+          // publishedArticleFilter() の「公開日時が現在以前」を上書きしないよう両方指定する
+          // (予約投稿の記事タイトルが「次の記事」に先出しされ、リンク先は 404 だった)
+          publishedAt: { gt: article.publishedAt, lte: new Date() },
+        },
+        orderBy: { publishedAt: "asc" },
+        select: { slug: true, title: true },
+      })
+    : null
+
+  return { relatedJobs, related, prevArticle, nextArticle }
+}
+
+type ArticleExtras = Awaited<ReturnType<typeof loadArticleExtras>>
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params
@@ -117,78 +213,19 @@ export default async function ArticlePage({ params }: Props) {
     })
   )
 
-  // 関連求人 CTA: subcategory が CATEGORIES.value に該当すればその category の active 求人 3 件
-  // 建設 9 カテゴリのみ (other は対象外)
-  const subcategoryIsCategory = (CONSTRUCTION_CATEGORY_VALUES as readonly string[]).includes(
-    article.subcategory ?? ""
+  // 無くても記事は読めるので、取得に失敗したらその回だけ出さない (失敗はキャッシュされない)
+  const { relatedJobs, related, prevArticle, nextArticle } = await cachedQuery(
+    ["article-extras", article.id],
+    ARTICLE_CACHE_SECONDS,
+    () => loadArticleExtras(article)
+  ).catch(
+    (): ArticleExtras => ({
+      relatedJobs: [],
+      related: [],
+      prevArticle: null,
+      nextArticle: null,
+    })
   )
-  const relatedJobs = subcategoryIsCategory
-    ? await prisma.job
-        .findMany({
-          where: { status: "active", category: article.subcategory! },
-          orderBy: buildPublicJobOrderBy("recommended"),
-          take: 3,
-          select: {
-            id: true,
-            title: true,
-            category: true,
-            employmentType: true,
-            salaryMin: true,
-            salaryMax: true,
-            salaryType: true,
-            prefecture: true,
-            city: true,
-            source: true,
-            tags: true,
-            company: { select: { name: true, logoUrl: true, gbizData: true } },
-          },
-        })
-        .catch(() => [])
-    : []
-
-  // Fetch related articles (same category, excluding current)
-  const related = await prisma.article.findMany({
-    where: {
-      ...publishedArticleFilter(),
-      category: article.category,
-      id: { not: article.id },
-    },
-    select: { slug: true, title: true, publishedAt: true },
-    orderBy: { publishedAt: "desc" },
-    take: 5,
-  }).catch(() => [])
-
-  // 前後の記事 (publishedAt 順、同カテゴリ内)
-  const [prevArticle, nextArticle] = await Promise.all([
-    article.publishedAt
-      ? prisma.article
-          .findFirst({
-            where: {
-              ...publishedArticleFilter(),
-              category: article.category,
-              publishedAt: { lt: article.publishedAt },
-            },
-            orderBy: { publishedAt: "desc" },
-            select: { slug: true, title: true },
-          })
-          .catch(() => null)
-      : null,
-    article.publishedAt
-      ? prisma.article
-          .findFirst({
-            where: {
-              ...publishedArticleFilter(),
-              category: article.category,
-              // publishedArticleFilter() の「公開日時が現在以前」を上書きしないよう両方指定する
-              // (予約投稿の記事タイトルが「次の記事」に先出しされ、リンク先は 404 だった)
-              publishedAt: { gt: article.publishedAt, lte: new Date() },
-            },
-            orderBy: { publishedAt: "asc" },
-            select: { slug: true, title: true },
-          })
-          .catch(() => null)
-      : null,
-  ])
 
   // 読了時間
   const readingMinutes = estimateReadingMinutes(article.body)

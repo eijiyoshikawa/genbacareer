@@ -80,6 +80,15 @@ function waitForSlot(): Promise<void> {
   })
 }
 
+export type CachedQueryOptions = {
+  /**
+   * 主キーや索引で数行を引くだけの軽いクエリに付ける。重い検索用の実行枠 (3 本) に
+   * 並ばせない (検索が枠を埋めている間、記事の表示まで待たされて失敗するため)。
+   * 待ち時間の上限 (MAX_QUERY_MS) は同じく掛かる。
+   */
+  light?: boolean
+}
+
 async function withMissLimit<T>(fn: () => Promise<T>): Promise<T> {
   if (running >= MAX_CONCURRENT_MISSES) {
     await waitForSlot()
@@ -109,10 +118,12 @@ async function withMissLimit<T>(fn: () => Promise<T>): Promise<T> {
  */
 const runningFns = new Map<string, Promise<unknown>>()
 
-function runShared<T>(key: string, fn: () => Promise<T>): Promise<T> {
+function runShared<T>(key: string, fn: () => Promise<T>, light: boolean): Promise<T> {
   const existing = runningFns.get(key)
   if (existing) return existing as Promise<T>
-  const promise = withMissLimit(fn).finally(() => {
+  // async で包み、fn が同期的に投げても必ず rejection になるようにする
+  const run = async () => fn()
+  const promise = (light ? withDeadline(run()) : withMissLimit(run)).finally(() => {
     runningFns.delete(key)
   })
   // 裏の更新として実行され、誰も待っていない場合でも未処理の rejection にしない。
@@ -138,13 +149,14 @@ const inflight = new Map<string, Promise<unknown>>()
 export async function cachedQuery<T>(
   keyParts: string[],
   revalidateSeconds: number,
-  fn: () => Promise<T>
+  fn: () => Promise<T>,
+  { light = false }: CachedQueryOptions = {}
 ): Promise<T> {
   const key = JSON.stringify(keyParts)
   const existing = inflight.get(key)
   if (existing) return existing as Promise<T>
   const promise = cachedQueryInner(keyParts, revalidateSeconds, () =>
-    runShared(key, fn)
+    runShared(key, fn, light)
   ).finally(() => {
     inflight.delete(key)
   })
