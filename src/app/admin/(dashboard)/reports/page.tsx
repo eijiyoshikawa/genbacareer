@@ -115,7 +115,7 @@ export default async function AdminReportsPage(props: {
                       ? `通報者: ${r.reporter.name ?? r.reporter.email}`
                       : "匿名通報"}
                     {" · "}
-                    {new Date(r.createdAt).toLocaleString("ja-JP")}
+                    {new Date(r.createdAt).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" })}
                     {r.reporterIp && <> · IP: {r.reporterIp}</>}
                   </p>
                   {r.resolvedAt && r.resolution && (

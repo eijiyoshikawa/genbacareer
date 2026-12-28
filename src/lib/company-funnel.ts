@@ -345,7 +345,16 @@ async function computeTimeSeriesUncached(
       .catch(() => [] as { createdAt: Date; status: string }[]),
     prisma.application
       .findMany({
-        where: { companyId, createdAt: { gte: from }, status: "hired" },
+        // 採用確定日で絞る。応募日で絞ると、期間より前に応募して期間内に採用した
+        // 人がグラフに出ない。
+        where: {
+          companyId,
+          status: "hired",
+          OR: [
+            { hiredAt: { gte: from } },
+            { hiredAt: null, updatedAt: { gte: from } },
+          ],
+        },
         select: { updatedAt: true, hiredAt: true },
       })
       .catch(() => [] as { updatedAt: Date; hiredAt: Date | null }[]),

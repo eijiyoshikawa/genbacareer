@@ -147,7 +147,7 @@ export function GbizInfoForm({
 
       {syncedAt && (
         <p className="mt-3 text-xs text-gray-400">
-          最終取得: {syncedAt.toLocaleString("ja-JP")}
+          最終取得: {syncedAt.toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" })}
         </p>
       )}
     </section>

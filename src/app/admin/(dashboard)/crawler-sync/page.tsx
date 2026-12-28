@@ -99,7 +99,7 @@ export default async function CrawlerSyncPage() {
                     {c.source}
                   </td>
                   <td className="py-2 pr-3 text-gray-600 text-xs">
-                    {c.lastSyncedAt.toLocaleString("ja-JP")}
+                    {c.lastSyncedAt.toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" })}
                   </td>
                   <td className="py-2 pr-3 text-right tabular-nums text-gray-700">
                     {c.totalImported.toLocaleString()}

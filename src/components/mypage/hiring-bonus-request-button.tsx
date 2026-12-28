@@ -136,7 +136,7 @@ export function HiringBonusRequestButton({
                   お祝い金 ¥{HIRING_BONUS_AMOUNT.toLocaleString("ja-JP")}
                 </p>
                 <p className="text-xs mt-1">
-                  採用決定 (status=hired) された応募 1 件につき 1 回申請可能です。
+                  採用が決まった応募 1 件につき 1 回申請できます。
                   運営の確認 (実際に入社済みかなど) を経て支払われます。
                 </p>
               </div>
@@ -154,7 +154,12 @@ export function HiringBonusRequestButton({
                         name="payoutMethod"
                         value={o.value}
                         checked={payoutMethod === o.value}
-                        onChange={(e) => setPayoutMethod(e.target.value)}
+                        onChange={(e) => {
+                          setPayoutMethod(e.target.value)
+                          // 前の方法の入力 (メール等) を口座や電話番号として送らない
+                          setDetailA("")
+                          setDetailB("")
+                        }}
                         className="h-3.5 w-3.5"
                       />
                       {o.label}
@@ -171,6 +176,7 @@ export function HiringBonusRequestButton({
                   </label>
                   <input
                     type="email"
+                    required
                     value={detailA}
                     onChange={(e) => setDetailA(e.target.value)}
                     placeholder="example@gmail.com"
@@ -186,6 +192,7 @@ export function HiringBonusRequestButton({
                     </label>
                     <input
                       type="text"
+                      required
                       value={detailA}
                       onChange={(e) => setDetailA(e.target.value)}
                       placeholder="○○銀行 △△支店 普通 1234567"
@@ -198,6 +205,7 @@ export function HiringBonusRequestButton({
                     </label>
                     <input
                       type="text"
+                      required
                       value={detailB}
                       onChange={(e) => setDetailB(e.target.value)}
                       placeholder="ヤマダタロウ"
@@ -213,6 +221,7 @@ export function HiringBonusRequestButton({
                   </label>
                   <input
                     type="tel"
+                    required
                     value={detailA}
                     onChange={(e) => setDetailA(e.target.value)}
                     placeholder="090-1234-5678"

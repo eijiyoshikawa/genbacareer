@@ -176,6 +176,14 @@ export async function GET(request: Request) {
     }
   }
 
+  // 失敗は応答にしか残っておらず、cron の応答は誰も見ないため気付けなかった
+  if (errors.length > 0) {
+    console.error(
+      `[cron/line-digest] mode=${mode} sent=${sent} errors=${errors.length}`,
+      errors.slice(0, 5)
+    )
+  }
+
   return Response.json({
     ok: true,
     mode,

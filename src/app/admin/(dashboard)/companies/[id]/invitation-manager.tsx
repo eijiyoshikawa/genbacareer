@@ -258,7 +258,7 @@ export function InvitationManager({
           <p className="mt-2 text-sm text-green-800">
             送信先: <span className="font-mono">{issued.email}</span>
             <br />
-            有効期限: {new Date(issued.expiresAt).toLocaleString("ja-JP")}
+            有効期限: {new Date(issued.expiresAt).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" })}
           </p>
         </div>
       )}

@@ -522,6 +522,7 @@ function ApplicationStatusBadge({ status }: { status: string }) {
     offered: { label: "内定", className: "bg-green-100 text-green-700" },
     hired: { label: "採用", className: "bg-green-200 text-green-800" },
     rejected: { label: "不採用", className: "bg-gray-100 text-gray-600" },
+    withdrawn: { label: "応募取り消し", className: "bg-gray-200 text-gray-600" },
   }
   const { label, className } = config[status] ?? {
     label: status,

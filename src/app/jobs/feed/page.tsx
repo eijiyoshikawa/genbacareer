@@ -14,6 +14,7 @@ import { CONSTRUCTION_CATEGORY_VALUES } from "@/lib/categories"
 import type { Metadata } from "next"
 import { FeedSwiper, type FeedJob } from "./feed-swiper"
 import { auth } from "@/lib/auth"
+import { isSeekerSession } from "@/lib/seeker-session"
 import { GUEST_LIMIT } from "@/lib/guest-job-access"
 import { getMagazineImagePool, pickPoolImage } from "@/lib/journal-images"
 
@@ -65,6 +66,23 @@ export default async function JobFeedPage() {
     getMagazineImagePool(),
   ])
 
+  // お気に入り済みの求人のハートを最初から点灯させる (求職者のみ)
+  const favoriteIds = isSeekerSession(session)
+    ? new Set(
+        (
+          await prisma.jobFavorite
+            .findMany({
+              where: {
+                userId: session.user.id,
+                jobId: { in: jobs.map((j) => j.id) },
+              },
+              select: { jobId: true },
+            })
+            .catch(() => [])
+        ).map((f) => f.jobId)
+      )
+    : new Set<string>()
+
   const initial: FeedJob[] = jobs.map((j) => ({
     id: j.id,
     title: j.title,
@@ -83,11 +101,12 @@ export default async function JobFeedPage() {
       j.imageUrls?.[0] ??
       j.company?.photos?.[0] ??
       pickPoolImage(imagePool, j.id),
+    isFavorite: favoriteIds.has(j.id),
   }))
 
   return (
     <div className="bg-black">
-      <FeedSwiper initialJobs={initial} />
+      <FeedSwiper initialJobs={initial} loggedIn={loggedIn} />
     </div>
   )
 }

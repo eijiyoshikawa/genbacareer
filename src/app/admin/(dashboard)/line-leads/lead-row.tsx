@@ -200,7 +200,7 @@ export function LeadRow({ lead, expanded: initiallyExpanded }: { lead: LeadRowDa
               value={lead.experienceYears !== null ? `${lead.experienceYears} 年` : "未入力"}
             />
             <DefLabel label="LINE 表示名" value={lead.lineDisplayName ?? "未紐付け"} />
-            <DefLabel label="作成日時" value={new Date(lead.createdAt).toLocaleString("ja-JP")} />
+            <DefLabel label="作成日時" value={new Date(lead.createdAt).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" })} />
           </dl>
 
           {/* 応募先求人 */}

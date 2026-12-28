@@ -30,6 +30,7 @@ async function handler(request: Request) {
 
   const siteUrl = process.env.GSC_SITE_URL
   if (!siteUrl) {
+    console.warn("[cron/search-console-sync] GSC_SITE_URL not configured")
     return Response.json(
       { error: "GSC_SITE_URL not configured" },
       { status: 500 }
@@ -96,6 +97,16 @@ async function handler(request: Request) {
       )
     }
   }
+
+  if (errors.length > 0) {
+    console.error(
+      `[cron/search-console-sync] errors=${errors.length}`,
+      errors.slice(0, 5)
+    )
+  }
+  console.log(
+    `[cron/search-console-sync] rows=${totalRows} upserted=${totalUpserted} errors=${errors.length}`
+  )
 
   return Response.json({
     timestamp: startedAt.toISOString(),

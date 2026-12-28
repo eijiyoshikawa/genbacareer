@@ -403,7 +403,7 @@ export function JobWizard({
           {!isEditing && savedAt && (
             <li className="ml-auto flex items-center gap-1 text-xs text-gray-500 font-normal">
               <Save className="h-3 w-3" />
-              下書き自動保存（{savedAt.toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" })}）
+              下書き自動保存（{savedAt.toLocaleTimeString("ja-JP", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit" })}）
             </li>
           )}
         </ol>

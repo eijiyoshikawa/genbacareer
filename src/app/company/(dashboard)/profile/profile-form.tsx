@@ -201,7 +201,7 @@ export function ProfileForm({
             <h2 className="mt-1 text-xl font-extrabold text-gray-900">{companyName}</h2>
             {lastContentUpdatedAt && (
               <p className="mt-1 text-xs text-gray-400">
-                最終更新: {lastContentUpdatedAt.toLocaleString("ja-JP")}
+                最終更新: {lastContentUpdatedAt.toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" })}
               </p>
             )}
           </div>

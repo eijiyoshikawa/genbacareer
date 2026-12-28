@@ -14,6 +14,7 @@ import { isValidUuid } from "@/lib/uuid"
 import { prisma } from "@/lib/db"
 import { CONSTRUCTION_CATEGORY_VALUES } from "@/lib/categories"
 import { auth } from "@/lib/auth"
+import { isSeekerSession } from "@/lib/seeker-session"
 import { buildPublicJobOrderBy } from "@/lib/job-sort"
 import { getMagazineImagePool, pickPoolImage } from "@/lib/journal-images"
 
@@ -122,6 +123,23 @@ export async function GET(request: NextRequest) {
     getMagazineImagePool(),
   ])
 
+  // お気に入り済みの求人のハートを最初から点灯させる (求職者のみ)
+  const favoriteIds = isSeekerSession(session)
+    ? new Set(
+        (
+          await prisma.jobFavorite
+            .findMany({
+              where: {
+                userId: session.user.id,
+                jobId: { in: jobs.map((j) => j.id) },
+              },
+              select: { jobId: true },
+            })
+            .catch(() => [])
+        ).map((f) => f.jobId)
+      )
+    : new Set<string>()
+
   return Response.json({
     jobs: jobs.map((j) => ({
       id: j.id,
@@ -141,6 +159,7 @@ export async function GET(request: NextRequest) {
         j.imageUrls?.[0] ??
         j.company?.photos?.[0] ??
         pickPoolImage(imagePool, j.id),
+      isFavorite: favoriteIds.has(j.id),
     })),
   })
 }

@@ -162,14 +162,14 @@ export default async function AdminCompanyDetailPage({
           <div>
             <dt className="text-gray-500">登録日</dt>
             <dd className="text-gray-900">
-              {company.createdAt.toLocaleString("ja-JP")}
+              {company.createdAt.toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" })}
             </dd>
           </div>
           {company.approvedAt && (
             <div>
               <dt className="text-gray-500">承認日</dt>
               <dd className="text-gray-900">
-                {company.approvedAt.toLocaleString("ja-JP")}
+                {company.approvedAt.toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" })}
               </dd>
             </div>
           )}
@@ -177,7 +177,7 @@ export default async function AdminCompanyDetailPage({
             <div>
               <dt className="text-gray-500">却下日</dt>
               <dd className="text-gray-900">
-                {company.rejectedAt.toLocaleString("ja-JP")}
+                {company.rejectedAt.toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" })}
               </dd>
             </div>
           )}

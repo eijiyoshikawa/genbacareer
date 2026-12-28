@@ -145,7 +145,7 @@ export default async function AdminAuditLogPage({
               items.map((log) => (
                 <tr key={log.id} className="hover:bg-gray-50 align-top">
                   <td className="whitespace-nowrap px-3 py-2 text-xs text-gray-500 tabular-nums">
-                    {log.createdAt.toLocaleString("ja-JP")}
+                    {log.createdAt.toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" })}
                   </td>
                   <td className="px-3 py-2 text-xs">
                     <p className="font-bold text-gray-900">

@@ -197,6 +197,17 @@ export async function GET(request: Request) {
     }
   }
 
+  // 失敗は応答にしか残っておらず、cron の応答は誰も見ないため気付けなかった
+  if (errors.length > 0) {
+    console.error(
+      `[cron/saved-search-alerts] errors=${errors.length}`,
+      errors.slice(0, 5)
+    )
+  }
+  console.log(
+    `[cron/saved-search-alerts] search=${searchNotified}/${searchProcessed} follow=${followNotified}/${followProcessed} errors=${errors.length}`
+  )
+
   return Response.json({
     timestamp: startedAt.toISOString(),
     search: { processed: searchProcessed, notified: searchNotified },

@@ -14,8 +14,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { Heart, MessageCircle, MapPin, Briefcase, ExternalLink, ChevronUp } from "lucide-react"
 import { getCategoryLabel } from "@/lib/categories"
+import { formatFeedSalary } from "./format-feed-salary"
 
 export interface FeedJob {
   id: string
@@ -37,6 +39,8 @@ export interface FeedJob {
    * そのときだけ下の職種別デフォルト写真に落ちる。
    */
   image: string | null
+  /** ログイン中の求職者がお気に入り登録済みか */
+  isFavorite: boolean
 }
 
 // 最終フォールバック（マガジンに写真付き記事が無い場合のみ使用）。
@@ -65,49 +69,63 @@ function feedBackground(job: FeedJob): string {
   return job.image ?? CATEGORY_IMAGE[job.category] ?? DEFAULT_FEED_IMAGE
 }
 
-function formatSalary(j: FeedJob): string {
-  if (!j.salaryMin) return "応相談"
-  const unit =
-    j.salaryType === "hourly" ? "円/時" : j.salaryType === "annual" ? "万円/年" : "円/月"
-  const div = j.salaryType === "annual" ? 10_000 : 1
-  if (j.salaryMax && j.salaryMax > j.salaryMin) {
-    return `${(j.salaryMin / div).toLocaleString()}〜${(j.salaryMax / div).toLocaleString()} ${unit}`
-  }
-  return `${(j.salaryMin / div).toLocaleString()} ${unit}〜`
-}
-
-export function FeedSwiper({ initialJobs }: { initialJobs: FeedJob[] }) {
+export function FeedSwiper({
+  initialJobs,
+  loggedIn,
+}: {
+  initialJobs: FeedJob[]
+  loggedIn: boolean
+}) {
+  const router = useRouter()
   const [jobs, setJobs] = useState<FeedJob[]>(initialJobs)
   const [loading, setLoading] = useState(false)
   const [exhausted, setExhausted] = useState(false)
-  const [favorites, setFavorites] = useState<Set<string>>(new Set())
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [favorites, setFavorites] = useState<Set<string>>(
+    () => new Set(initialJobs.filter((j) => j.isFavorite).map((j) => j.id))
+  )
   const containerRef = useRef<HTMLDivElement>(null)
   const sentinelRef = useRef<HTMLDivElement>(null)
 
   // 追加読み込み
   const loadMore = useCallback(async () => {
     if (loading || exhausted) return
+    // 続きの取得は会員のみ (API は 401 を返す)
+    if (!loggedIn) {
+      setExhausted(true)
+      return
+    }
     const last = jobs[jobs.length - 1]
     if (!last) return
     setLoading(true)
+    setLoadFailed(false)
     try {
       const res = await fetch(`/api/jobs/feed?cursor=${last.id}`)
+      // 一時的な失敗を「すべて表示しました」にしない (再試行できるようにする)
       if (!res.ok) {
-        setExhausted(true)
+        setLoadFailed(true)
         return
       }
       const data = (await res.json()) as { jobs: FeedJob[] }
       if (data.jobs.length === 0) {
         setExhausted(true)
       } else {
-        setJobs((prev) => [...prev, ...data.jobs])
+        setJobs((prev) => {
+          const seen = new Set(prev.map((j) => j.id))
+          return [...prev, ...data.jobs.filter((j) => !seen.has(j.id))]
+        })
+        setFavorites((prev) => {
+          const next = new Set(prev)
+          for (const j of data.jobs) if (j.isFavorite) next.add(j.id)
+          return next
+        })
       }
     } catch {
-      setExhausted(true)
+      setLoadFailed(true)
     } finally {
       setLoading(false)
     }
-  }, [loading, exhausted, jobs])
+  }, [loading, exhausted, jobs, loggedIn])
 
   // IntersectionObserver: 最後から 3 枚以内に来たら次を読み込み
   useEffect(() => {
@@ -116,35 +134,39 @@ export function FeedSwiper({ initialJobs }: { initialJobs: FeedJob[] }) {
     const io = new IntersectionObserver(
       (entries) => {
         for (const e of entries) {
-          if (e.isIntersecting) loadMore()
+          if (e.isIntersecting && !loadFailed) loadMore()
         }
       },
-      { root: containerRef.current, threshold: 0.5 }
+      // 判定範囲を下に 3 画面分広げ、末尾の 3 枚手前で先読みする。以前は範囲を
+      // 広げておらず、最後のカードを送り終えるまで続きの読み込みが始まらなかった。
+      { root: containerRef.current, rootMargin: "0px 0px 300% 0px" }
     )
     io.observe(node)
     return () => io.disconnect()
-  }, [loadMore])
+  }, [loadMore, loadFailed])
 
   async function toggleFavorite(jobId: string) {
+    if (!loggedIn) {
+      router.push(`/login?callbackUrl=/jobs/${jobId}`)
+      return
+    }
     const isFav = favorites.has(jobId)
-    setFavorites((prev) => {
-      const next = new Set(prev)
-      if (isFav) next.delete(jobId)
-      else next.add(jobId)
-      return next
-    })
-    try {
-      await fetch(`/api/users/me/favorites/${jobId}`, {
-        method: isFav ? "DELETE" : "POST",
-      })
-    } catch {
-      // 楽観的更新を巻き戻す
+    const apply = (favorite: boolean) =>
       setFavorites((prev) => {
         const next = new Set(prev)
-        if (isFav) next.add(jobId)
+        if (favorite) next.add(jobId)
         else next.delete(jobId)
         return next
       })
+    apply(!isFav)
+    try {
+      const res = await fetch(`/api/users/me/favorites/${jobId}`, {
+        method: isFav ? "DELETE" : "POST",
+      })
+      // fetch は 401 / 500 でも例外にならないため、保存できていなければ表示を戻す
+      if (!res.ok) apply(isFav)
+    } catch {
+      apply(isFav)
     }
   }
 
@@ -182,9 +204,33 @@ export function FeedSwiper({ initialJobs }: { initialJobs: FeedJob[] }) {
           <p>読み込み中...</p>
         </div>
       )}
+      {loadFailed && !loading && (
+        <div className="snap-start flex h-[calc(100dvh-4rem)] flex-col items-center justify-center gap-4 text-white">
+          <p>続きを読み込めませんでした</p>
+          <button
+            type="button"
+            onClick={() => loadMore()}
+            className="border border-white px-4 py-2 text-sm hover:bg-white hover:text-black"
+          >
+            もう一度読み込む
+          </button>
+        </div>
+      )}
       {exhausted && (
         <div className="snap-start flex h-[calc(100dvh-4rem)] flex-col items-center justify-center gap-4 text-white">
-          <p>すべての求人を表示しました</p>
+          <p>
+            {loggedIn
+              ? "すべての求人を表示しました"
+              : "続きの求人は会員登録（無料）で見られます"}
+          </p>
+          {!loggedIn && (
+            <Link
+              href="/register"
+              className="bg-primary-500 px-4 py-2 text-sm font-bold hover:bg-primary-600"
+            >
+              無料で会員登録する
+            </Link>
+          )}
           <Link
             href="/jobs"
             className="border border-white px-4 py-2 text-sm hover:bg-white hover:text-black"
@@ -263,7 +309,7 @@ function FeedCard({
           </div>
 
           <p className="text-2xl font-extrabold text-primary-300">
-            {formatSalary(job)}
+            {formatFeedSalary(job)}
           </p>
 
           {job.description && (

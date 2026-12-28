@@ -108,7 +108,7 @@ export function TotpPanel({
         </div>
         <p className="text-sm text-emerald-900">
           {enabledAt && (
-            <>有効化日時: {new Date(enabledAt).toLocaleString("ja-JP")}<br /></>
+            <>有効化日時: {new Date(enabledAt).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" })}<br /></>
           )}
           リカバリコード残数: {recoveryCodesRemaining} 件
         </p>

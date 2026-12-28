@@ -88,7 +88,7 @@ export default async function ResumePrintPage({ searchParams }: Props) {
                 label="生年月日"
                 value={
                   resume?.birthDate
-                    ? new Date(resume.birthDate).toLocaleDateString("ja-JP")
+                    ? new Date(resume.birthDate).toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo" })
                     : ""
                 }
               />

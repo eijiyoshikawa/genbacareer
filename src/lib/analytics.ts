@@ -8,6 +8,12 @@
 import { prisma } from "./db"
 import { LEAD_STATUSES } from "./line-lead-status"
 
+/**
+ * 応募として数える lead の条件。line_leads には友だち追加・LINE ログイン連携だけの
+ * 行 (status='follower') も入るため、応募数の集計からは除く (exec-summary と同じ)。
+ */
+const APPLICATION_LEAD = { status: { not: "follower" } } as const
+
 export interface PeriodRange {
   since: Date
   until: Date
@@ -27,7 +33,7 @@ export interface FunnelStats {
   jobViews: number       // 期間内の JobView 件数
   uniqueViewSessions: number  // ユニーク sessionId 数（推定 UU）
   applyClicks: number    // ApplicationClick 件数
-  leads: number          // LineLead 件数
+  leads: number          // LineLead 件数 (友だち追加だけの行は除く)
   contacted: number      // status = contacted / qualified / converted の合計（対応開始済み）
   converted: number      // status = converted
 }
@@ -46,7 +52,9 @@ export async function fetchFunnel({ since, until }: PeriodRange): Promise<Funnel
         })
         .catch(() => []),
       prisma.applicationClick.count({ where: { clickedAt: where } }).catch(() => 0),
-      prisma.lineLead.count({ where: { createdAt: where } }).catch(() => 0),
+      prisma.lineLead
+        .count({ where: { createdAt: where, ...APPLICATION_LEAD } })
+        .catch(() => 0),
       prisma.lineLead
         .count({
           where: {
@@ -86,7 +94,7 @@ export async function fetchUtmBreakdown(
   const rows = await prisma.lineLead
     .groupBy({
       by: ["utmSource"],
-      where: { createdAt: { gte: since, lte: until } },
+      where: { createdAt: { gte: since, lte: until }, ...APPLICATION_LEAD },
       _count: { _all: true },
       orderBy: { _count: { utmSource: "desc" } },
       take: top,
@@ -180,7 +188,7 @@ export async function fetchTimeSeries({
   const [leads, clicks, views] = await Promise.all([
     prisma.lineLead
       .findMany({
-        where: { createdAt: { gte: since, lte: until } },
+        where: { createdAt: { gte: since, lte: until }, ...APPLICATION_LEAD },
         select: { createdAt: true },
       })
       .catch(() => [] as Array<{ createdAt: Date }>),

@@ -417,7 +417,7 @@ async function RecentApplicationsSection() {
                 {a.job.title} ・ {a.company?.name ?? "—"}
               </p>
               <p className="mt-1 text-xs text-gray-400">
-                {a.createdAt.toLocaleString("ja-JP")} ・ {a.status}
+                {a.createdAt.toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" })} ・ {a.status}
               </p>
             </li>
           ))}
@@ -470,7 +470,7 @@ async function RecentReportsSection() {
                 {targetTypeLabel(r.targetType)}: {r.reason}
               </p>
               <p className="mt-1 text-xs text-gray-400">
-                {r.createdAt.toLocaleString("ja-JP")}
+                {r.createdAt.toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" })}
               </p>
             </li>
           ))}

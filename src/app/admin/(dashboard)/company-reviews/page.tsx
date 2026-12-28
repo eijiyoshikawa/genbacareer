@@ -136,7 +136,7 @@ export default async function AdminCompanyReviewsPage(props: {
                     {" "}
                     {r.employmentStatus} ·
                     {" "}
-                    {r.createdAt.toLocaleString("ja-JP")}
+                    {r.createdAt.toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" })}
                     {r.reporterIp && <> · IP: {r.reporterIp}</>}
                   </p>
                 </div>

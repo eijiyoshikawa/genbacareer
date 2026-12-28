@@ -49,5 +49,11 @@ export async function GET(request: Request) {
     })
   )
 
-  return Response.json({ ok: true, results })
+  // 主要ページの 5xx・到達不能は 5 分ごとに気付ける唯一の手がかりなのでログに残す
+  const failed = results.filter((r) => !("status" in r) || (r.status ?? 0) >= 500)
+  if (failed.length > 0) {
+    console.error("[cron/warmup] failed", JSON.stringify(failed))
+  }
+
+  return Response.json({ ok: failed.length === 0, results })
 }

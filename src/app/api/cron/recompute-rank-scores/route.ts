@@ -128,6 +128,10 @@ export async function GET(request: Request) {
       if (batch.length < BATCH_SIZE) break
     }
 
+    const summary = `[cron/recompute-rank-scores] scanned=${scanned} updated=${updated} failed=${updateFailed}`
+    if (updateFailed > 0) console.error(summary)
+    else console.log(summary)
+
     return Response.json({
       ok: updateFailed === 0,
       scanned,
@@ -135,6 +139,10 @@ export async function GET(request: Request) {
       updateFailed,
     })
   } catch (e) {
+    console.error(
+      `[cron/recompute-rank-scores] aborted scanned=${scanned} updated=${updated}`,
+      e
+    )
     return Response.json(
       { ok: false, scanned, updated, error: e instanceof Error ? e.message : String(e) },
       { status: 500 }

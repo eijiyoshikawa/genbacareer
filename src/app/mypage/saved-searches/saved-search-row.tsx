@@ -36,12 +36,20 @@ export function SavedSearchRow({
   const [alert, setAlert] = useState(initialAlert)
   const [pending, startTransition] = useTransition()
   const [busy, setBusy] = useState<"toggle" | "delete" | "save" | null>(null)
+  const [error, setError] = useState("")
   const [editing, setEditing] = useState(false)
   const [tags, setTags] = useState(initialTags.join(", "))
   const [excludeKeywords, setExcludeKeywords] = useState(initialExclude.join(", "))
 
+  // 失敗しても何も表示されず、変更できたように見えていた
+  async function showError(res: Response, fallback: string) {
+    const data = (await res.json().catch(() => null)) as { error?: string } | null
+    setError(data?.error ?? fallback)
+  }
+
   async function toggleAlert() {
     setBusy("toggle")
+    setError("")
     try {
       const res = await fetch(`/api/users/me/saved-searches/${id}`, {
         method: "PATCH",
@@ -50,9 +58,11 @@ export function SavedSearchRow({
       })
       if (res.ok) {
         setAlert(!alert)
+      } else {
+        await showError(res, "通知設定を変更できませんでした")
       }
     } catch {
-      // noop
+      setError("通信エラーが発生しました")
     } finally {
       setBusy(null)
     }
@@ -61,13 +71,18 @@ export function SavedSearchRow({
   async function remove() {
     if (!confirm(`「${name}」を削除しますか？`)) return
     setBusy("delete")
+    setError("")
     try {
       const res = await fetch(`/api/users/me/saved-searches/${id}`, {
         method: "DELETE",
       })
       if (res.ok) {
         startTransition(() => router.refresh())
+      } else {
+        await showError(res, "削除できませんでした")
       }
+    } catch {
+      setError("通信エラーが発生しました")
     } finally {
       setBusy(null)
     }
@@ -82,20 +97,31 @@ export function SavedSearchRow({
   }
 
   async function save() {
+    const nextTags = splitCsv(tags)
+    const nextExclude = splitCsv(excludeKeywords)
+    if ([...nextTags, ...nextExclude].some((v) => v.length > 50)) {
+      setError("1 つのタグ・キーワードは 50 文字以内で入力してください（カンマで区切れます）")
+      return
+    }
     setBusy("save")
+    setError("")
     try {
       const res = await fetch(`/api/users/me/saved-searches/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          tags: splitCsv(tags),
-          excludeKeywords: splitCsv(excludeKeywords),
+          tags: nextTags,
+          excludeKeywords: nextExclude,
         }),
       })
       if (res.ok) {
         setEditing(false)
         startTransition(() => router.refresh())
+      } else {
+        await showError(res, "保存できませんでした")
       }
+    } catch {
+      setError("通信エラーが発生しました")
     } finally {
       setBusy(null)
     }
@@ -160,6 +186,12 @@ export function SavedSearchRow({
           )}
         </button>
       </div>
+
+      {error && (
+        <p role="alert" className="mt-2 text-xs text-red-600">
+          {error}
+        </p>
+      )}
 
       {editing && (
         <div className="mt-3 space-y-3 border-t pt-3">

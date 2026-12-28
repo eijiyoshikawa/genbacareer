@@ -61,7 +61,7 @@ export function generateResumeHtml(resume: ResumeRecord): string {
   const tags = (items: string[]) =>
     items.map(s => `<span class="tag">${esc(s)}</span>`).join("")
 
-  const birthStr = resume.birthDate ? new Date(resume.birthDate).toLocaleDateString("ja-JP") : ""
+  const birthStr = resume.birthDate ? new Date(resume.birthDate).toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo" }) : ""
 
   return `<!DOCTYPE html>
 <html lang="ja">

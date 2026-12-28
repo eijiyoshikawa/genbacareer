@@ -119,7 +119,7 @@ export default async function AdminHiringBonusesPage(props: {
                     </span>
                   </div>
                   <p className="text-xs text-gray-500">
-                    申請: {b.createdAt.toLocaleString("ja-JP")}
+                    申請: {b.createdAt.toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" })}
                     {" · "}
                     <Link
                       href={`/admin/users?id=${b.userId}`}
@@ -156,12 +156,12 @@ export default async function AdminHiringBonusesPage(props: {
                   )}
                   {b.approvedAt && (
                     <p className="text-xs text-blue-700">
-                      承認: {b.approvedAt.toLocaleString("ja-JP")}
+                      承認: {b.approvedAt.toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" })}
                     </p>
                   )}
                   {b.paidAt && (
                     <p className="text-xs text-green-700">
-                      支払: {b.paidAt.toLocaleString("ja-JP")}
+                      支払: {b.paidAt.toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" })}
                     </p>
                   )}
                 </div>

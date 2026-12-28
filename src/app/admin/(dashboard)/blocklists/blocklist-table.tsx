@@ -65,13 +65,21 @@ export function BlocklistTable({ items }: { items: BlocklistItem[] }) {
 
   async function toggleEnabled(item: BlocklistItem) {
     setBusyId(item.id)
+    setError("")
     try {
-      await fetch(`/api/admin/blocklists/${item.id}`, {
+      const res = await fetch(`/api/admin/blocklists/${item.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ enabled: !item.enabled }),
       })
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        setError(data?.error ?? "切り替えに失敗しました")
+        return
+      }
       router.refresh()
+    } catch {
+      setError("通信エラー")
     } finally {
       setBusyId(null)
     }
@@ -80,9 +88,19 @@ export function BlocklistTable({ items }: { items: BlocklistItem[] }) {
   async function deleteItem(item: BlocklistItem) {
     if (!confirm(`「${item.keyword}」を削除しますか？`)) return
     setBusyId(item.id)
+    setError("")
     try {
-      await fetch(`/api/admin/blocklists/${item.id}`, { method: "DELETE" })
+      const res = await fetch(`/api/admin/blocklists/${item.id}`, {
+        method: "DELETE",
+      })
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        setError(data?.error ?? "削除に失敗しました")
+        return
+      }
       router.refresh()
+    } catch {
+      setError("通信エラー")
     } finally {
       setBusyId(null)
     }
