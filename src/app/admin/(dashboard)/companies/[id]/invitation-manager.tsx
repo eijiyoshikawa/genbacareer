@@ -27,7 +27,13 @@ export function InvitationManager({
   const [warning, setWarning] = useState("")
   const [loading, setLoading] = useState(false)
   const [issued, setIssued] = useState<
-    | { method: "email"; inviteUrl: string; email: string; expiresAt: string }
+    | {
+        method: "email"
+        inviteUrl: string
+        email: string
+        expiresAt: string
+        mailFailed: boolean
+      }
     | { method: "direct"; email: string; temporaryPassword: string }
     | null
   >(null)
@@ -63,6 +69,7 @@ export function InvitationManager({
           inviteUrl,
           email,
           expiresAt: data.expiresAt,
+          mailFailed: Boolean(data.warning),
         })
       } else {
         setIssued({
@@ -94,9 +101,16 @@ export function InvitationManager({
         alert(data.error ?? "再送に失敗しました")
         return
       }
-      if (data.warning) alert(data.warning)
+      if (data.warning) {
+        // メールが送れなかったときは、代わりに渡す URL を必ず出す
+        if (data.token) {
+          await copy(`${window.location.origin}/company/invite/${data.token}`, data.warning)
+        } else alert(data.warning)
+      }
       else alert("再送しました")
       router.refresh()
+    } catch {
+      alert("通信エラーが発生しました")
     } finally {
       setBusyInvId(null)
     }
@@ -116,12 +130,18 @@ export function InvitationManager({
         return
       }
       router.refresh()
+    } catch {
+      alert("通信エラーが発生しました")
     } finally {
       setBusyInvId(null)
     }
   }
 
-  const copy = async (text: string) => {
+  const copy = async (text: string, notice?: string) => {
+    if (notice) {
+      prompt(notice, text)
+      return
+    }
     try {
       await navigator.clipboard.writeText(text)
       alert("コピーしました")
@@ -253,13 +273,23 @@ export function InvitationManager({
       {issued && issued.method === "email" && (
         <div className="mt-6 border border-green-300 bg-green-50 p-4">
           <p className="text-sm font-bold text-green-900">
-            招待メールを送信しました
+            {issued.mailFailed ? "招待を作成しました（メールは未送信）" : "招待メールを送信しました"}
           </p>
           <p className="mt-2 text-sm text-green-800">
-            送信先: <span className="font-mono">{issued.email}</span>
+            {issued.mailFailed ? "招待先" : "送信先"}: <span className="font-mono">{issued.email}</span>
             <br />
             有効期限: {new Date(issued.expiresAt).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" })}
           </p>
+          <div className="mt-3 flex items-center gap-3 text-sm">
+            <span className="min-w-0 break-all font-mono text-xs">{issued.inviteUrl}</span>
+            <button
+              type="button"
+              onClick={() => copy(issued.inviteUrl)}
+              className="ml-auto shrink-0 border bg-white px-3 py-1 text-xs hover:bg-gray-50"
+            >
+              URL をコピー
+            </button>
+          </div>
         </div>
       )}
 

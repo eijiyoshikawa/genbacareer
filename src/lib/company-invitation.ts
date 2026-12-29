@@ -2,6 +2,7 @@ import { randomBytes, randomInt } from "crypto"
 import bcrypt from "bcryptjs"
 import { prisma } from "./db"
 import { sendEmail } from "./email"
+import { baseUrl } from "./email-template"
 
 /** 招待トークン有効期限: 7 日 */
 export const INVITATION_EXPIRY_MS = 7 * 24 * 60 * 60 * 1000
@@ -40,7 +41,7 @@ export function generateTemporaryPassword(): string {
   return arr.join("")
 }
 
-/** 招待メール送信 */
+/** 招待メール送信。送れなかったとき (SMTP 未設定・送信対象外の宛先を含む) は throw する。 */
 export async function sendCompanyInviteEmail({
   email,
   companyName,
@@ -50,13 +51,9 @@ export async function sendCompanyInviteEmail({
   companyName: string
   token: string
 }) {
-  const baseUrl =
-    process.env.NEXTAUTH_URL ??
-    process.env.NEXT_PUBLIC_SITE_URL ??
-    "http://localhost:3000"
-  const acceptUrl = `${baseUrl}/company/invite/${token}`
+  const acceptUrl = `${baseUrl()}/company/invite/${token}`
 
-  await sendEmail({
+  const result = await sendEmail({
     to: email,
     subject: `【ゲンバキャリア】${companyName} の管理者アカウント招待`,
     html: `
@@ -80,6 +77,9 @@ export async function sendCompanyInviteEmail({
       </div>
     `,
   })
+  // sendEmail は SMTP 未設定などのとき例外にせず success: false を返す。
+  // 見落とすと、届いていない招待が「送信しました」と表示される。
+  if (!result.success) throw new Error("招待メールを送信できませんでした")
 }
 
 function escapeHtml(s: string): string {

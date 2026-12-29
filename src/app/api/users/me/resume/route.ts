@@ -34,6 +34,16 @@ export async function PUT(request: NextRequest) {
   }
 
   const data = sanitizeResumeData(body)
+  // 列の上限を超えると DB エラーになり、どの項目が原因か分からないまま
+  // 「保存に失敗しました」とだけ出ていた。項目名と上限を伝える。
+  const tooLong = LENGTH_LIMITS.find(([key, , max]) => (data[key]?.length ?? 0) > max)
+  if (tooLong) {
+    return Response.json(
+      { error: `${tooLong[1]}は ${tooLong[2]} 文字以内で入力してください` },
+      { status: 400 }
+    )
+  }
+
   try {
     const resume = await prisma.resume.upsert({
       where: { userId: session.user.id },
@@ -49,6 +59,16 @@ export async function PUT(request: NextRequest) {
     )
   }
 }
+
+/** resumes テーブルの列の長さ (prisma/schema.prisma の Resume と揃える) */
+const LENGTH_LIMITS = [
+  ["fullName", "氏名", 100],
+  ["furigana", "ふりがな", 100],
+  ["gender", "性別", 10],
+  ["postalCode", "郵便番号", 10],
+  ["phone", "電話番号", 20],
+  ["email", "メールアドレス", 255],
+] as const
 
 // 生年月日: 未入力 ("") は null (クリア)、不正な日付は無視する。
 // new Date("") は Invalid Date になり Prisma が例外を投げて 500 になっていた。

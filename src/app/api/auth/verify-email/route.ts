@@ -57,7 +57,7 @@ export async function POST(request: NextRequest) {
 
   if (!user) {
     return Response.json(
-      { error: "確認リンクが無効です。再度ご登録ください。" },
+      { error: "確認リンクが無効です。確認メールを再送してください。" },
       { status: 400 }
     )
   }
@@ -77,7 +77,7 @@ export async function POST(request: NextRequest) {
     return Response.json(
       {
         error:
-          "確認リンクの有効期限が切れています。お手数ですが再度ご登録ください。",
+          "確認リンクの有効期限が切れています。お手数ですが確認メールを再送してください。",
       },
       { status: 400 }
     )

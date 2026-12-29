@@ -18,6 +18,7 @@ import { auth } from "@/lib/auth"
 import { getSuspendedCompanyError } from "@/lib/company-auth"
 import { prisma } from "@/lib/db"
 import { csvEscape } from "@/lib/csv"
+import { jstDate } from "@/lib/jst"
 
 export const dynamic = "force-dynamic"
 
@@ -28,6 +29,7 @@ const VALID_STATUSES = [
   "offered",
   "hired",
   "rejected",
+  "withdrawn",
 ] as const
 
 type Format = "hrmos" | "herp" | "csv" | "json"
@@ -140,7 +142,7 @@ export async function GET(request: NextRequest) {
     },
   })
 
-  const today = new Date().toISOString().slice(0, 10)
+  const today = jstDate(new Date())
 
   if (format === "json") {
     const payload = rows.map((a) => ({

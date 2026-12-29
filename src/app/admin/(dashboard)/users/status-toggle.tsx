@@ -41,6 +41,8 @@ export function UserStatusToggle({
       } else {
         alert("操作に失敗しました")
       }
+    } catch {
+      alert("通信エラーが発生しました")
     } finally {
       setBusy(false)
     }

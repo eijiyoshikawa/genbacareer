@@ -45,6 +45,8 @@ export function TemplateEditor({ initialItems }: { initialItems: Item[] }) {
       setDraft({ name: "", body: "" })
       setNewOpen(false)
       router.refresh()
+    } catch {
+      setError("通信エラーが発生しました")
     } finally {
       setBusy(null)
     }
@@ -65,6 +67,8 @@ export function TemplateEditor({ initialItems }: { initialItems: Item[] }) {
         return
       }
       router.refresh()
+    } catch {
+      setError("通信エラーが発生しました")
     } finally {
       setBusy(null)
     }
@@ -73,6 +77,7 @@ export function TemplateEditor({ initialItems }: { initialItems: Item[] }) {
   async function deleteItem(id: string) {
     if (!confirm("このテンプレートを削除しますか？")) return
     setBusy(id)
+    setError("")
     try {
       const res = await fetch(`/api/users/me/message-templates/${id}`, {
         method: "DELETE",
@@ -80,7 +85,11 @@ export function TemplateEditor({ initialItems }: { initialItems: Item[] }) {
       if (res.ok) {
         setItems((arr) => arr.filter((t) => t.id !== id))
         router.refresh()
+      } else {
+        setError("削除に失敗しました")
       }
+    } catch {
+      setError("通信エラーが発生しました")
     } finally {
       setBusy(null)
     }

@@ -8,6 +8,7 @@
 import { type NextRequest } from "next/server"
 import { auth } from "@/lib/auth"
 import { csvEscape } from "@/lib/csv"
+import { jstDate, jstDateTime } from "@/lib/jst"
 import {
   computeCompanyFunnel,
   computeJobPerformance,
@@ -46,7 +47,7 @@ export async function GET(request: NextRequest) {
   // === Section 1: Header ===
   lines.push(`# 企業ダッシュボード レポート`)
   lines.push(`# 期間,${csvEscape(funnel.range.label)}`)
-  lines.push(`# 生成日時,${new Date().toISOString()}`)
+  lines.push(`# 生成日時,${jstDateTime(new Date())}`)
   lines.push("")
 
   // === Section 2: Funnel ===
@@ -115,7 +116,7 @@ export async function GET(request: NextRequest) {
   // BOM 付き Excel 互換
   const csv = "﻿" + lines.join("\r\n")
 
-  const today = new Date().toISOString().slice(0, 10)
+  const today = jstDate(new Date())
   const filename = `company-dashboard-${range}-${today}.csv`
 
   return new Response(csv, {

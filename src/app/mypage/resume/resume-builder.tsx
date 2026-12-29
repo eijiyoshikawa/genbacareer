@@ -117,7 +117,8 @@ export function ResumeBuilder({ initialData }: { initialData: ResumeData }) {
         setMessage("保存しました")
         router.refresh()
       } else {
-        setMessage("保存に失敗しました")
+        const d = (await res.json().catch(() => null)) as { error?: string } | null
+        setMessage(d?.error ?? "保存に失敗しました")
       }
     } catch {
       setMessage("エラーが発生しました")
@@ -304,7 +305,7 @@ export function ResumeBuilder({ initialData }: { initialData: ResumeData }) {
           </a>
         </div>
         {message && (
-          <p className={`text-sm ${message.includes("失敗") || message.includes("エラー") ? "text-red-600" : "text-green-600"}`}>
+          <p className={`text-sm ${message === "保存しました" ? "text-green-600" : "text-red-600"}`}>
             {message}
           </p>
         )}

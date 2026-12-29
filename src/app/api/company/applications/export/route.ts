@@ -17,6 +17,7 @@ import { auth } from "@/lib/auth"
 import { getSuspendedCompanyError } from "@/lib/company-auth"
 import { prisma } from "@/lib/db"
 import { csvEscape } from "@/lib/csv"
+import { jstDate, jstDateTime } from "@/lib/jst"
 
 export const dynamic = "force-dynamic"
 
@@ -27,6 +28,7 @@ const VALID_STATUSES = [
   "offered",
   "hired",
   "rejected",
+  "withdrawn",
 ] as const
 
 const STATUS_LABEL: Record<string, string> = {
@@ -126,7 +128,7 @@ export async function GET(request: NextRequest) {
     rows.push(
       [
         a.id,
-        a.createdAt.toISOString(),
+        jstDateTime(a.createdAt),
         a.job.title,
         a.job.id,
         a.user.name ?? "",
@@ -134,13 +136,7 @@ export async function GET(request: NextRequest) {
         a.user.phone ?? "",
         a.user.prefecture ?? "",
         STATUS_LABEL[a.status] ?? a.status,
-        a.interviewAt
-          ? a.interviewAt.toLocaleString("sv-SE", {
-              timeZone: "Asia/Tokyo",
-              dateStyle: "short",
-              timeStyle: "short",
-            })
-          : "",
+        a.interviewAt ? jstDateTime(a.interviewAt) : "",
         a.interviewVenue ?? "",
         a.message ?? "",
         a.internalNotes ?? "",
@@ -152,7 +148,7 @@ export async function GET(request: NextRequest) {
 
   const csv = "﻿" + rows.join("\r\n")
 
-  const today = new Date().toISOString().slice(0, 10)
+  const today = jstDate(new Date())
   const filename = `applications-${today}.csv`
 
   return new Response(csv, {

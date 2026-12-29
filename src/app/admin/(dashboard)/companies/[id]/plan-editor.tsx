@@ -14,6 +14,7 @@
 
 import { useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
+import { jstDate } from "@/lib/jst"
 import {
   PLAN_TYPES,
   PLAN_LABELS,
@@ -40,10 +41,10 @@ export function PlanEditor({
     isPlanType(initial.planType) ? initial.planType : "success_fee",
   )
   const [paidUntil, setPaidUntil] = useState(
-    initial.planPaidUntil ? initial.planPaidUntil.slice(0, 10) : "",
+    initial.planPaidUntil ? jstDate(new Date(initial.planPaidUntil)) : "",
   )
   const [activatedAt, setActivatedAt] = useState(
-    initial.planActivatedAt ? initial.planActivatedAt.slice(0, 10) : "",
+    initial.planActivatedAt ? jstDate(new Date(initial.planActivatedAt)) : "",
   )
   const [prepaidFull, setPrepaidFull] = useState(initial.planPrepaidFull)
   const [notes, setNotes] = useState(initial.planNotes ?? "")

@@ -20,12 +20,20 @@ interface Props {
  */
 export function SchedulingUrlsEditor({ value, onChange }: Props) {
   const [draft, setDraft] = useState<SchedulingUrl>({ name: "", url: "" })
+  const [error, setError] = useState("")
 
   function add() {
     const name = draft.name.trim()
     const url = draft.url.trim()
-    if (!name || !url) return
-    if (!/^https:\/\//i.test(url)) return
+    if (!name || !url) {
+      setError("表示名と URL の両方を入力してください")
+      return
+    }
+    if (!/^https:\/\//i.test(url)) {
+      setError("URL は https:// から始まるものを入力してください")
+      return
+    }
+    setError("")
     if (value.length >= 10) return
     const next = [...value, { name, url }]
     // primary が未設定なら最初の要素を primary に
@@ -137,6 +145,8 @@ export function SchedulingUrlsEditor({ value, onChange }: Props) {
           </button>
         </div>
       )}
+
+      {error && <p className="mt-2 text-xs text-red-600">{error}</p>}
 
       <p className="mt-2 text-xs text-gray-500 leading-relaxed">
         ★ マークが付いた URL がメインとして応募者管理画面の初期候補に表示されます。

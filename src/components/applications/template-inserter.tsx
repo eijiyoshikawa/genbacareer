@@ -22,6 +22,7 @@ export function TemplateInserter({
   const [open, setOpen] = useState(false)
   const [items, setItems] = useState<Template[] | null>(null)
   const [loading, setLoading] = useState(false)
+  const [failed, setFailed] = useState(false)
   const [unauthorized, setUnauthorized] = useState(false)
 
   async function toggle() {
@@ -32,15 +33,21 @@ export function TemplateInserter({
     setOpen(true)
     if (items !== null || loading) return
     setLoading(true)
+    setFailed(false)
     try {
       const res = await fetch("/api/users/me/message-templates")
       if (res.status === 401) {
         setUnauthorized(true)
         return
       }
-      if (!res.ok) return
+      if (!res.ok) {
+        setFailed(true)
+        return
+      }
       const data = (await res.json()) as { items: Template[] }
       setItems(data.items)
+    } catch {
+      setFailed(true)
     } finally {
       setLoading(false)
     }
@@ -74,6 +81,10 @@ export function TemplateInserter({
                 ログイン →
               </Link>
             </div>
+          ) : failed ? (
+            <p className="p-3 text-xs text-red-600">
+              読み込めませんでした。いったん閉じて、もう一度お試しください。
+            </p>
           ) : !items || items.length === 0 ? (
             <div className="p-3 text-xs text-gray-600 space-y-2">
               <p>まだテンプレートがありません。</p>

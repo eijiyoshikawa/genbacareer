@@ -49,7 +49,11 @@ export function CalendarConnectPanel({ connected, email }: Props) {
       })
       if (res.ok) {
         router.refresh()
+      } else {
+        alert("連携の解除に失敗しました。時間をおいてもう一度お試しください")
       }
+    } catch {
+      alert("通信エラーが発生しました")
     } finally {
       setDisconnecting(false)
     }
@@ -59,7 +63,7 @@ export function CalendarConnectPanel({ connected, email }: Props) {
     <section className="border bg-white p-6 shadow-sm">
       <h2 className="flex items-center gap-2 text-base font-bold text-gray-900">
         <CalendarCheck className="h-5 w-5 text-primary-600" />
-        Google カレンダー連携 (14.4)
+        Google カレンダー連携
       </h2>
       <p className="mt-2 text-xs text-gray-500 leading-relaxed">
         連携すると、応募者の「面接日時」を保存・更新したタイミングで自動的に

@@ -90,6 +90,7 @@ export default async function CompanyApplicationsPage({
           { value: "offered", label: "内定" },
           { value: "hired", label: "採用" },
           { value: "rejected", label: "不採用" },
+          { value: "withdrawn", label: "応募取り消し" },
         ].map((opt) => (
           <a
             key={opt.value}
@@ -166,7 +167,11 @@ async function ApplicationsList({
     <>
       {applications.length === 0 ? (
         <div className="mt-8 border bg-white p-8 text-center shadow-sm">
-          <p className="text-gray-500">応募はまだありません。</p>
+          <p className="text-gray-500">
+            {statusFilter === "all"
+              ? "応募はまだありません。"
+              : "この条件に当てはまる応募はありません。"}
+          </p>
         </div>
       ) : (
         <ApplicationsBulkTable

@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
+import { fromJstInputValue, toJstInputValue } from "@/lib/jst"
 import {
   CalendarClock,
   MapPin,
@@ -68,7 +69,7 @@ export function ApplicationActionPanel({
 
   const [notes, setNotes] = useState(initialNotes)
   const [interviewLocal, setInterviewLocal] = useState(
-    initialInterviewAt ? toLocalInputValue(new Date(initialInterviewAt)) : ""
+    initialInterviewAt ? toJstInputValue(new Date(initialInterviewAt)) : ""
   )
   const [venue, setVenue] = useState(initialVenue)
   const [interviewUrl, setInterviewUrl] = useState(initialInterviewUrl)
@@ -137,7 +138,7 @@ export function ApplicationActionPanel({
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          interviewAt: interviewLocal ? fromLocalInputValue(interviewLocal) : null,
+          interviewAt: interviewLocal ? fromJstInputValue(interviewLocal) : null,
           interviewVenue: venue || null,
           interviewUrl: interviewUrl || null,
         }),
@@ -244,7 +245,7 @@ export function ApplicationActionPanel({
           </div>
           <div>
             <label className="block text-xs font-bold text-gray-600">
-              オンライン面接 URL (14.5)
+              オンライン面接 URL
             </label>
             <input
               type="url"
@@ -308,15 +309,4 @@ export function ApplicationActionPanel({
       </section>
     </div>
   )
-}
-
-function toLocalInputValue(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0")
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
-
-function fromLocalInputValue(v: string): string {
-  // datetime-local は秒なし「YYYY-MM-DDTHH:mm」。ローカルタイムゾーンで Date を作る。
-  const d = new Date(v)
-  return d.toISOString()
 }

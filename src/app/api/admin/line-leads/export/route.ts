@@ -16,6 +16,7 @@ import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { isLeadStatus } from "@/lib/line-lead-status"
 import { csvEscape } from "@/lib/csv"
+import { jstDate, jstDateTime } from "@/lib/jst"
 import { getLeadAdminNotes } from "@/lib/line-lead-admin-notes"
 
 export const dynamic = "force-dynamic"
@@ -115,7 +116,7 @@ export async function GET(request: NextRequest) {
     rows.push(
       [
         l.id,
-        l.createdAt.toISOString(),
+        jstDateTime(l.createdAt),
         l.name,
         l.phone,
         l.email,
@@ -141,7 +142,7 @@ export async function GET(request: NextRequest) {
   // BOM 付与で Excel が UTF-8 を正しく認識
   const csv = "﻿" + rows.join("\r\n")
 
-  const today = new Date().toISOString().slice(0, 10)
+  const today = jstDate(new Date())
   const filename = `line-leads-${today}.csv`
 
   return new Response(csv, {

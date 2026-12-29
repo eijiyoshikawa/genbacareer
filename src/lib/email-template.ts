@@ -136,11 +136,12 @@ export function escapeHtml(s: string): string {
     .replace(/'/g, "&#39;")
 }
 
-/** ベース URL (NEXTAUTH_URL → NEXT_PUBLIC_SITE_URL → localhost) */
+/** ベース URL (NEXTAUTH_URL → NEXT_PUBLIC_SITE_URL → NEXT_PUBLIC_BASE_URL → localhost) */
 export function baseUrl(): string {
   return (
     process.env.NEXTAUTH_URL ??
     process.env.NEXT_PUBLIC_SITE_URL ??
+    process.env.NEXT_PUBLIC_BASE_URL ??
     "http://localhost:3000"
   )
 }

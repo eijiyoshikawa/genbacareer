@@ -62,10 +62,10 @@ function VerifyEmailContent() {
           確認リンクが見つかりません。
         </p>
         <Link
-          href="/register"
+          href="/verify-email/resend"
           className="mt-4 inline-block text-sm font-medium text-primary-600"
         >
-          再度ご登録
+          確認メールを再送する
         </Link>
       </div>
     )
@@ -84,10 +84,10 @@ function VerifyEmailContent() {
       <div className="mt-6 bg-white p-8 shadow-xl text-center">
         <p className="text-red-600">{state.message}</p>
         <Link
-          href="/register"
+          href="/verify-email/resend"
           className="mt-4 inline-block text-sm font-medium text-primary-600"
         >
-          再度ご登録
+          確認メールを再送する
         </Link>
       </div>
     )
