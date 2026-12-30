@@ -72,6 +72,15 @@ export function isValidCorporateNumber(value: unknown): value is string {
   return typeof value === "string" && /^\d{13}$/.test(value)
 }
 
+/** 通信失敗・制限超過など、データの有無が分からないまま終わった取得。 */
+class GbizFetchError extends Error {
+  constructor(path: string, cause: unknown) {
+    super(`gBizINFO ${path}: ${cause instanceof Error ? cause.message : cause}`)
+    this.name = "GbizFetchError"
+  }
+}
+
+/** 該当データなし (404) は null。通信失敗などは GbizFetchError を投げる。 */
 async function get<T>(path: string): Promise<T | null> {
   if (!isGbizConfigured()) return null
   try {
@@ -85,10 +94,17 @@ async function get<T>(path: string): Promise<T | null> {
       // 応答が返らないと呼び出し元 (企業ページ / 月次 cron) が関数の制限時間まで固まる
       signal: AbortSignal.timeout(10_000),
     })
-    if (!res.ok) return null
+    if (!res.ok) {
+      // 時間をおけば直る失敗 (制限超過・認証・サーバー側) だけを「不明」とし、
+      // それ以外の 4xx (404 など) は従来どおり該当データなしとする
+      if (res.status >= 500 || [401, 403, 408, 429].includes(res.status)) {
+        throw new Error(`HTTP ${res.status}`)
+      }
+      return null
+    }
     return (await res.json()) as T
-  } catch {
-    return null
+  } catch (e) {
+    throw new GbizFetchError(path, e)
   }
 }
 
@@ -155,17 +171,30 @@ export async function fetchCommendations(
   }))
 }
 
-/** 基本情報 + 認定 + 表彰をまとめて取得（Company.gbizData にキャッシュする想定） */
+/**
+ * 基本情報 + 認定 + 表彰をまとめて取得（Company.gbizData にキャッシュする想定）。
+ *
+ * どれか 1 つでも取得に失敗したら null を返す。以前は認定だけ失敗すると「認定なし」
+ * として保存し、月次更新のたびに「建設業許可あり」の表示が消えることがあった。
+ */
 export async function fetchSnapshot(
   corporateNumber: string
 ): Promise<GbizSnapshot | null> {
   if (!isGbizConfigured()) return null
   if (!isValidCorporateNumber(corporateNumber)) return null
-  const [basic, certifications, commendations] = await Promise.all([
-    fetchBasic(corporateNumber),
-    fetchCertifications(corporateNumber),
-    fetchCommendations(corporateNumber),
-  ])
+  let basic: GbizBasic | null
+  let certifications: GbizCertification[]
+  let commendations: GbizCommendation[]
+  try {
+    ;[basic, certifications, commendations] = await Promise.all([
+      fetchBasic(corporateNumber),
+      fetchCertifications(corporateNumber),
+      fetchCommendations(corporateNumber),
+    ])
+  } catch (e) {
+    console.error(`[gbizinfo] ${e instanceof Error ? e.message : e}`)
+    return null
+  }
   if (!basic) return null
   return {
     basic,

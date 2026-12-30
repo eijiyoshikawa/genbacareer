@@ -3,7 +3,7 @@ import type { Metadata } from "next"
 import { notFound } from "next/navigation"
 import Link from "next/link"
 import Image from "next/image"
-import { prisma } from "@/lib/db"
+import { prisma, withDbRetry } from "@/lib/db"
 import { auth } from "@/lib/auth"
 import { JobCard } from "@/components/jobs/job-card"
 import { cachedQuery } from "@/lib/cached-query"
@@ -60,8 +60,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
         logoUrl: true,
       },
     })
-    .catch(() => null)
+    // metadata の取得失敗でページ全体を落とさない (本体側で改めて取得・判定する)
+    .catch(() => undefined)
 
+  if (company === undefined) return { title: "企業情報" }
   if (!company || company.status !== "approved" || company.source !== "direct") {
     return { title: "企業が見つかりません" }
   }
@@ -90,7 +92,10 @@ export default async function CompanyDetailPage({ params }: Props) {
   const { id } = await params
   if (!isValidUuid(id)) notFound()
 
-  const company = await prisma.company
+  // DB の一時的な失敗を「存在しない」(404) と区別する。以前は失敗も 404 画面 (noindex 付き) を返しており、
+  // 検索エンジンに実在するページを消えたと伝えていた。失敗時はエラー画面に任せる。
+  const company = await withDbRetry(() =>
+    prisma.company
     .findUnique({
       where: { id },
       select: {
@@ -122,7 +127,7 @@ export default async function CompanyDetailPage({ params }: Props) {
         gbizSyncedAt: true,
       },
     })
-    .catch(() => null)
+  )
 
   // hellowork 由来の参照企業はリッチコンテンツが無く公開対象外
   if (!company || company.status !== "approved" || company.source !== "direct") {

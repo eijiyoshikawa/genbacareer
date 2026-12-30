@@ -3,6 +3,7 @@ import Link from "next/link"
 import type { Metadata } from "next"
 import { buildPublicJobOrderBy } from "@/lib/job-sort"
 import { prisma } from "@/lib/db"
+import { isrFallback } from "@/lib/isr-retry"
 import { JobCard } from "@/components/jobs/job-card"
 import { Prisma } from "@prisma/client"
 import {
@@ -89,7 +90,7 @@ export default async function LicenseLpPage({ params }: Props) {
         company: { select: { name: true, logoUrl: true, gbizData: true } },
       },
     })
-    .catch(() => [])
+    .catch(isrFallback("license", []))
 
   const breadcrumb = generateBreadcrumbSchema([
     { name: "トップ", url: "/" },

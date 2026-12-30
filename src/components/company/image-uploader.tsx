@@ -51,6 +51,8 @@ export function ImageUploader({
       }
       const data = (await res.json()) as { url: string }
       onChange(data.url)
+    } catch {
+      setError("通信エラーが発生しました。もう一度お試しください")
     } finally {
       setUploading(false)
     }

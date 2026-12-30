@@ -62,6 +62,12 @@ export function LiffApplyForm({
         const p = await liff.getProfile()
         const token = liff.getAccessToken()
         if (cancelled) return
+        // トークンが無いと送信ボタンを押しても何も起きないので、先に知らせる
+        if (!token) {
+          setStage("error")
+          setError("LINE の認証情報を取得できませんでした。画面を開き直してもう一度お試しください。")
+          return
+        }
         setProfile({ userId: p.userId, displayName: p.displayName })
         setAccessToken(token)
         setForm((f) => ({ ...f, name: f.name || p.displayName }))

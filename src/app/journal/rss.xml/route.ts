@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db"
+import { isrFallback } from "@/lib/isr-retry"
 import { publishedArticleFilter } from "@/lib/articles"
 
 /**
@@ -46,9 +47,9 @@ export async function GET() {
         imageUrl: true,
       },
     })
-    .catch(() => [])
+    .catch(isrFallback("journal-rss", null))
 
-  const items = articles
+  const items = (articles ?? [])
     .map((a) => {
       const url = `${SITE_URL}/journal/${a.slug}`
       const desc = a.metaDescription ?? a.excerpt ?? a.title
@@ -88,7 +89,10 @@ ${items}
   return new Response(xml, {
     headers: {
       "Content-Type": "application/rss+xml; charset=utf-8",
-      "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400",
+      // 取得に失敗した空のフィードを購読側や CDN に残さない
+      "Cache-Control": articles
+        ? "public, max-age=3600, stale-while-revalidate=86400"
+        : "no-store",
     },
   })
 }

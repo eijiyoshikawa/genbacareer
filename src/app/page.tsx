@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db"
 import { CONSTRUCTION_CATEGORY_VALUES, getCategoryLabel } from "@/lib/categories"
 import { publishedArticleFilter } from "@/lib/articles"
 import { withTimeout } from "@/lib/with-timeout"
+import { shortenIsrAfterFailure } from "@/lib/isr-retry"
 import { diversifyByCompany } from "@/lib/job-diversify"
 import { isLetAgencyCompanyId } from "@/lib/let-agency"
 import {
@@ -360,9 +361,19 @@ export default async function HomePage() {
 
   // ビルド時 / SSR 時に Supabase が一時的に遅い（statement_timeout が
   // 効くケース）でもビルドが落ちないよう、各クエリに 8 秒上限を被せる。
-  // ホームは ISR 24h でキャッシュされるため、warmup cron による次回再生成で
-  // 正しい値に上書きされる。
+  // 上限に達した回のページは短時間だけ保持し、すぐ作り直す (下の fetchState)。
   const DB_DEADLINE_MS = 8000
+
+  // 失敗・時間切れで空の内容を使ったか。使ったときは最後にキャッシュ期間を縮める
+  // (そのままだと、数十秒の DB 障害で求人の無いトップが最長 24 時間残る)。
+  const fetchState = { degraded: false }
+  const markDegraded = () => {
+    fetchState.degraded = true
+  }
+  const orEmpty = () => {
+    markDegraded()
+    return []
+  }
 
   const [
     categoryCounts,
@@ -372,7 +383,13 @@ export default async function HomePage() {
     featuredCompanies,
   ] = await Promise.all([
     // materialized view から件数を取得（未作成時は groupBy にフォールバック）
-    withTimeout(getCategoryCounts(), DB_DEADLINE_MS, [], "getCategoryCounts"),
+    withTimeout(
+      getCategoryCounts(),
+      DB_DEADLINE_MS,
+      [],
+      "getCategoryCounts",
+      markDegraded
+    ),
     withTimeout(
       // 同一企業の連続表示を抑制するため candidate を 3 倍 (18 件) 取り、
       // diversifyByCompany で再配置 → 上位 6 件に絞る
@@ -418,11 +435,12 @@ export default async function HomePage() {
               company: { select: { name: true } },
             },
           })
-          .catch(() => [])
+          .catch(orEmpty)
       ),
       DB_DEADLINE_MS,
       [],
-      "recommendedJobs"
+      "recommendedJobs",
+      markDegraded
     ),
     withTimeout(
       prisma.article
@@ -432,10 +450,11 @@ export default async function HomePage() {
           take: 4,
           select: { slug: true, title: true, category: true, publishedAt: true, imageUrl: true },
         })
-        .catch(() => []),
+        .catch(orEmpty),
       DB_DEADLINE_MS,
       [],
-      "magazineArticles"
+      "magazineArticles",
+      markDegraded
     ),
     withTimeout(
       prisma.article
@@ -445,10 +464,11 @@ export default async function HomePage() {
           take: 5,
           select: { slug: true, title: true, publishedAt: true, imageUrl: true },
         })
-        .catch(() => []),
+        .catch(orEmpty),
       DB_DEADLINE_MS,
       [],
-      "interviewArticles"
+      "interviewArticles",
+      markDegraded
     ),
     // 注目企業ロゴグリッド用: 認定 (approved + direct) 企業のうち logoUrl 持ち上位 10 社
     withTimeout(
@@ -463,10 +483,11 @@ export default async function HomePage() {
           take: 10,
           select: { id: true, name: true, logoUrl: true },
         })
-        .catch(() => [] as FeaturedCompany[]),
+        .catch(orEmpty),
       DB_DEADLINE_MS,
       [] as FeaturedCompany[],
       "featuredCompanies",
+      markDegraded,
     ),
   ])
 
@@ -494,10 +515,11 @@ export default async function HomePage() {
         _avg: { salaryMin: true, salaryMax: true },
         _count: { _all: true },
       })
-      .catch(() => [] as never[]),
+      .catch(orEmpty),
     DB_DEADLINE_MS,
     [] as never[],
     "salaryByCategory",
+    markDegraded,
   )
   const salaryStatRows: SalaryStatRow[] = (
     salaryAgg as Array<{
@@ -525,6 +547,9 @@ export default async function HomePage() {
     liveTotalJobs,
     "weeklyTotalJobs",
   )
+  // getCategoryCounts は DB エラーを例外にせず [] で返す
+  if (fetchState.degraded || categoryCounts.length === 0) await shortenIsrAfterFailure()
+
   const categoriesWithCounts = categories.map((c) => ({
     ...c,
     count: categoryCounts.find((cc) => cc.category === c.key)?.count ?? 0,

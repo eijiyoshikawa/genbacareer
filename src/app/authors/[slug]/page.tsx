@@ -2,6 +2,7 @@ import Link from "next/link"
 import { notFound } from "next/navigation"
 import type { Metadata } from "next"
 import { prisma } from "@/lib/db"
+import { isrFallback } from "@/lib/isr-retry"
 import { publishedArticleFilter } from "@/lib/articles"
 import { AUTHORS, getAuthorBySlug } from "@/lib/authors"
 import { CATEGORY_LABELS } from "@/lib/article-categories"
@@ -71,7 +72,7 @@ export default async function AuthorPage({ params }: Props) {
         imageUrl: true,
       },
     })
-    .catch(() => [])
+    .catch(isrFallback("authors", []))
 
   const personJsonLd = generatePersonSchema({
     slug: author.slug,

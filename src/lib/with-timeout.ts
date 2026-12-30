@@ -12,12 +12,15 @@ export async function withTimeout<T>(
   promise: Promise<T>,
   ms: number,
   fallback: T,
-  label?: string
+  label?: string,
+  /** 時間切れで fallback を使ったときに呼ぶ */
+  onTimeout?: () => void
 ): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | null = null
   const timeoutPromise = new Promise<T>((resolve) => {
     timer = setTimeout(() => {
       if (label) console.warn(`[withTimeout] ${label} > ${ms}ms, using fallback`)
+      onTimeout?.()
       resolve(fallback)
     }, ms)
   })

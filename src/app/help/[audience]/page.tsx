@@ -3,6 +3,7 @@ import Link from "next/link"
 import { notFound } from "next/navigation"
 import { ChevronRight } from "lucide-react"
 import { prisma } from "@/lib/db"
+import { isrFallback } from "@/lib/isr-retry"
 import { publishedArticleFilter } from "@/lib/articles"
 import {
   getHelpSections,
@@ -56,7 +57,7 @@ export default async function HelpAudiencePage({ params }: Props) {
       where: { ...publishedArticleFilter(), category },
       select: { slug: true, updatedAt: true },
     })
-    .catch(() => [])
+    .catch(isrFallback("help", []))
   const publishedSlugs = new Set(published.map((a) => a.slug))
 
   return (

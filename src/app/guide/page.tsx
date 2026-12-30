@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import Image from "next/image"
 import { prisma } from "@/lib/db"
+import { isrFallback } from "@/lib/isr-retry"
 import { publishedArticleFilter } from "@/lib/articles"
 import { CATEGORY_LABELS } from "@/lib/article-categories"
 
@@ -68,7 +69,7 @@ export default async function GuidePage() {
       take: 6,
       select: { slug: true, title: true, category: true, imageUrl: true },
     })
-    .catch(() => [])
+    .catch(isrFallback("guide", []))
 
   return (
     <div className="bg-warm-50">

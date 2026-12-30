@@ -10,7 +10,7 @@
  * フォントバンドルが必要で Vercel での扱いが重いため、ブラウザ印刷でフォールバック。
  */
 
-import { prisma } from "@/lib/db"
+import { prisma, withDbRetry } from "@/lib/db"
 import { formatManYen } from "@/lib/salary-format"
 import { notFound, redirect } from "next/navigation"
 import { headers } from "next/headers"
@@ -53,7 +53,10 @@ export default async function JobPrintPage({ params, searchParams }: Props) {
 
   // 印刷ページで実際に使うカラムのみ select する。
   // rawData (Json 丸ごと格納) など印刷に不要な重カラムは含めない。
-  const job = await prisma.job
+  // DB の一時的な失敗を「存在しない」(404) と区別する。以前は失敗も 404 画面 (noindex 付き) を返しており、
+  // 検索エンジンに実在するページを消えたと伝えていた。失敗時はエラー画面に任せる。
+  const job = await withDbRetry(() =>
+    prisma.job
     .findFirst({
       // 掲載中のみ。下書き・終了求人を ID 直打ちで閲覧できないようにする。
       where: { id, status: "active" },
@@ -85,7 +88,7 @@ export default async function JobPrintPage({ params, searchParams }: Props) {
         },
       },
     })
-    .catch(() => null)
+  )
 
   if (!job) notFound()
 

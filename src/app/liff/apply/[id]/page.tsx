@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation"
-import { prisma } from "@/lib/db"
+import { prisma, withDbRetry } from "@/lib/db"
 import { LiffApplyForm } from "./liff-apply-form"
 import { CONSTRUCTION_CATEGORY_VALUES } from "@/lib/categories"
+import { isValidUuid } from "@/lib/uuid"
 import type { Metadata } from "next"
 
 export const metadata: Metadata = {
@@ -15,9 +16,13 @@ type Props = {
 
 export default async function LiffApplyPage({ params }: Props) {
   const { id } = await params
+  if (!isValidUuid(id)) notFound()
   const liffId = process.env.NEXT_PUBLIC_LIFF_ID ?? ""
 
-  const job = await prisma.job
+  // DB の一時的な失敗を「存在しない」(404) と区別する。以前は失敗も 404 画面 (noindex 付き) を返しており、
+  // 検索エンジンに実在するページを消えたと伝えていた。失敗時はエラー画面に任せる。
+  const job = await withDbRetry(() =>
+    prisma.job
     .findUnique({
       where: { id },
       select: {
@@ -34,7 +39,7 @@ export default async function LiffApplyPage({ params }: Props) {
         company: { select: { name: true } },
       },
     })
-    .catch(() => null)
+  )
 
   if (!job || job.status !== "active") notFound()
   // 掲載期限切れ (cron が閉じる前) の求人には応募させない

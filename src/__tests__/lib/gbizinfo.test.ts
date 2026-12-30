@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest"
-import { computeHasConstructionPermit } from "@/lib/gbizinfo"
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest"
+import { computeHasConstructionPermit, fetchSnapshot } from "@/lib/gbizinfo"
 
 /**
  * computeHasConstructionPermit / extractConstructionPermits の堅牢性テスト。
@@ -65,5 +65,51 @@ describe("computeHasConstructionPermit", () => {
       certifications: [],
     }
     expect(computeHasConstructionPermit(data)).toBe(true)
+  })
+})
+
+/**
+ * 回帰: 認定情報の取得だけ失敗したとき「認定なし」として保存され、
+ * 月次更新で「建設業許可あり」の表示が消えることがあった。
+ */
+describe("fetchSnapshot", () => {
+  const NUMBER = "1234567890123"
+  const respond = (certification: () => Response) =>
+    vi.fn(async (url: string) => {
+      if (url.endsWith("/certification")) return certification()
+      if (url.endsWith("/commendation")) return new Response("{}", { status: 404 })
+      return Response.json({ "hojin-infos": [{ name: "テスト建設" }] })
+    })
+
+  beforeEach(() => {
+    vi.stubEnv("GBIZ_API_TOKEN", "token")
+    vi.spyOn(console, "error").mockImplementation(() => {})
+  })
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it.each([429, 500, 503])("認定の取得が %i で失敗したら null", async (status) => {
+    vi.stubGlobal("fetch", respond(() => new Response("", { status })))
+    expect(await fetchSnapshot(NUMBER)).toBeNull()
+  })
+
+  it("通信エラーでも null", async () => {
+    vi.stubGlobal(
+      "fetch",
+      respond(() => {
+        throw new TypeError("fetch failed")
+      })
+    )
+    expect(await fetchSnapshot(NUMBER)).toBeNull()
+  })
+
+  it("認定が登録されていない (404) 企業は空の認定で保存できる", async () => {
+    vi.stubGlobal("fetch", respond(() => new Response("", { status: 404 })))
+    const snapshot = await fetchSnapshot(NUMBER)
+    expect(snapshot?.basic?.name).toBe("テスト建設")
+    expect(snapshot?.certifications).toEqual([])
   })
 })

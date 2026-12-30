@@ -2,7 +2,7 @@ import { notFound } from "next/navigation"
 import Link from "next/link"
 import Image from "next/image"
 import type { Metadata } from "next"
-import { prisma } from "@/lib/db"
+import { prisma, withDbRetry } from "@/lib/db"
 import { publishedArticleFilter } from "@/lib/articles"
 import { CATEGORY_LABELS } from "@/lib/article-categories"
 import {
@@ -39,7 +39,10 @@ export default async function TagPage({ params }: Props) {
   const tagLabel = decodeURIComponent(tag)
 
   // タグ部分一致 (Prisma の has で配列要素完全一致)
-  const articles = await prisma.article
+  // DB の一時的な失敗を「存在しない」(404) と区別する。以前は失敗も 404 画面 (noindex 付き) を返しており、
+  // 検索エンジンに実在するページを消えたと伝えていた。失敗時はエラー画面に任せる。
+  const articles = await withDbRetry(() =>
+    prisma.article
     .findMany({
       where: {
         ...publishedArticleFilter(),
@@ -57,7 +60,7 @@ export default async function TagPage({ params }: Props) {
         authorName: true,
       },
     })
-    .catch(() => [])
+  )
 
   if (articles.length === 0) {
     // 該当タグが存在しなければ 404

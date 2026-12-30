@@ -9,7 +9,7 @@
  */
 
 import { redirect, notFound } from "next/navigation"
-import { prisma } from "@/lib/db"
+import { prisma, withDbRetry } from "@/lib/db"
 
 export const dynamic = "force-dynamic"
 
@@ -23,12 +23,15 @@ export default async function JobPreviewPage({
     notFound()
   }
 
-  const job = await prisma.job
+  // DB の一時的な失敗を「存在しない」(404) と区別する。以前は失敗も 404 画面 (noindex 付き) を返しており、
+  // 検索エンジンに実在するページを消えたと伝えていた。失敗時はエラー画面に任せる。
+  const job = await withDbRetry(() =>
+    prisma.job
     .findUnique({
       where: { previewToken: token },
       select: { id: true, previewToken: true },
     })
-    .catch(() => null)
+  )
 
   if (!job) {
     notFound()
