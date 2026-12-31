@@ -638,7 +638,12 @@ export async function fetchAllJobs(
     outer: for (const dataId of dataIds) {
       for (let page = 1; page <= maxPagesPerDataId; page++) {
         const jobs = await fetchKyujinByDataId(token, dataId, page)
-        if (jobs.length === 0) break
+        if (jobs.length === 0) {
+          // 一覧にある dataId の page 1 が空 = 途中で API が止まった疑いがある。
+          // 全件そろったとみなすと、closeOrphans が取れなかっただけの求人まで閉じる。
+          if (page === 1) truncated = true
+          break
+        }
         allJobs.push(...jobs)
         if (allJobs.length >= maxJobs) {
           allJobs.length = maxJobs

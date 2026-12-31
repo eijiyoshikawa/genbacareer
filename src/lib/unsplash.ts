@@ -105,6 +105,7 @@ export async function searchUnsplashPhotos(
   }
 
   const res = await fetch(`${API_BASE}/search/photos?${params.toString()}`, {
+    signal: AbortSignal.timeout(10_000),
     headers: {
       Authorization: `Client-ID ${key}`,
       "Accept-Version": "v1",

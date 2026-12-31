@@ -52,7 +52,7 @@ export async function lookupAddressByZip(
     const res = await fetch(
       `https://zipcloud.ibsnet.co.jp/api/search?zipcode=${zip}`,
       // 住所マスタはほぼ不変。1 日キャッシュして upstream 負荷を抑える。
-      { next: { revalidate: 86_400 } }
+      { next: { revalidate: 86_400 }, signal: AbortSignal.timeout(5_000) }
     )
     if (!res.ok) return null
 

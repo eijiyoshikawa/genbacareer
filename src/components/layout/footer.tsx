@@ -1,3 +1,4 @@
+import { jstDate } from "@/lib/jst"
 import Link from "next/link"
 import { MessageCircle } from "lucide-react"
 import { BrandLogo } from "./brand-logo"
@@ -109,7 +110,7 @@ export function Footer() {
                 有料職業紹介事業許可番号 27-ユ-304693
               </p>
               <p className="mt-1 text-xs text-gray-500">
-                &copy; {new Date().getFullYear()} ゲンバキャリア. All rights reserved.
+                &copy; {jstDate(new Date()).slice(0, 4)} ゲンバキャリア. All rights reserved.
               </p>
             </div>
           </div>

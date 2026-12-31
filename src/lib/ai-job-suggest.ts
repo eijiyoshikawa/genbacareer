@@ -12,7 +12,14 @@ import Anthropic from "@anthropic-ai/sdk"
 let _client: Anthropic | null = null
 function getClient(): Anthropic | null {
   if (!process.env.ANTHROPIC_API_KEY) return null
-  if (!_client) _client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
+  // 既定の時間切れは 10 分。呼び出し元の上限 (30 秒) より先に失敗を返す
+  if (!_client) {
+    _client = new Anthropic({
+      apiKey: process.env.ANTHROPIC_API_KEY,
+      timeout: 13_000,
+      maxRetries: 1,
+    })
+  }
   return _client
 }
 

@@ -66,6 +66,11 @@ function getTransporter(): nodemailer.Transporter | null {
     // 587 は STARTTLS, 465 は SSL
     secure: port === 465,
     auth: { user, pass },
+    // 既定は接続 2 分・無通信 10 分。SMTP が応答しないと会員登録などの画面が
+    // 固まり、関数の時間切れで後続の処理ごと失われるため、短く切り上げる。
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 20_000,
   })
   return cachedTransporter
 }

@@ -11,6 +11,8 @@
  *   - 請求書（billing）作成・送付
  */
 
+import { jstDate } from "@/lib/jst"
+
 const MF_API_BASE = "https://invoice.moneyforward.com/api/v3"
 const MF_OAUTH_BASE = "https://api.biz.moneyforward.com"
 
@@ -149,8 +151,8 @@ export async function createMfBilling(args: {
         office_id: officeId,
         partner_id: args.partnerId,
         title: args.title,
-        billing_date: billingDate.toISOString().slice(0, 10),
-        due_date: dueDate.toISOString().slice(0, 10),
+        billing_date: jstDate(billingDate),
+        due_date: jstDate(dueDate),
         memo,
         items: [
           {

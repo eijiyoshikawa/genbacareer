@@ -129,6 +129,43 @@ export async function recordRunWithoutProgress(
 }
 
 /**
+ * 空ページに当たったとき、API 自体がデータを返さなくなっているのかを確かめる。
+ *
+ * 末尾と取り違えると、その dataId の残りページが次のサイクルまで取り込まれない
+ * (2026-12-31 は年末の停止で 22 時 JST から空の応答が続いた)。
+ *
+ * - 1 ページ以上取れたことがある dataId: page 1 が取れるかで判断する
+ * - page 1 から空だった dataId: 本当に求人が 0 件の可能性もあるので、直近まで
+ *   データのあった別の dataId で確かめる。ここで一律に「停止中」とすると、0 件の
+ *   dataId がいつまでも完了せず、巡回が次のサイクルへ進まなくなる
+ */
+export async function isApiReturningNothing(
+  prisma: PrismaClient,
+  params: {
+    dataId: string
+    /** データを取れた最後のページ (無ければ 0) */
+    lastPage: number
+    fetchPage: (dataId: string, page: number) => Promise<unknown[]>
+  }
+): Promise<boolean> {
+  let probeId = params.dataId
+  if (params.lastPage < 1) {
+    const other = await prisma.importProgress.findFirst({
+      where: {
+        source: SOURCE,
+        dataId: { not: params.dataId },
+        totalFetched: { gt: 0 },
+      },
+      orderBy: { lastRunAt: { sort: "desc", nulls: "last" } },
+      select: { dataId: true },
+    })
+    if (!other) return false
+    probeId = other.dataId
+  }
+  return (await params.fetchPage(probeId, 1)).length === 0
+}
+
+/**
  * dataId 一覧を API から取得し、`import_progress` に未登録のものを INSERT する。
  * 既存行の lastPage / exhausted は変更しない（毎日呼ばれても進捗を壊さない）。
  *

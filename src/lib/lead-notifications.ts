@@ -46,6 +46,7 @@ async function notifySlack(p: LeadNotificationPayload): Promise<void> {
   const text = formatSlackMessage(p)
   try {
     const res = await fetch(url, {
+      signal: AbortSignal.timeout(5_000),
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

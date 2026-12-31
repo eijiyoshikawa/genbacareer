@@ -43,6 +43,7 @@ async function getAccessTokenViaRefreshToken(): Promise<string> {
     throw new Error("GSC OAuth refresh token credentials are not configured")
   }
   const res = await fetch(TOKEN_URL, {
+    signal: AbortSignal.timeout(30_000),
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
@@ -88,6 +89,7 @@ async function getAccessTokenViaServiceAccount(): Promise<string> {
   const jwt = `${signingInput}.${signature}`
 
   const res = await fetch(TOKEN_URL, {
+    signal: AbortSignal.timeout(30_000),
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
@@ -136,6 +138,7 @@ export async function querySearchAnalytics({
   const encoded = encodeURIComponent(siteUrl)
   const url = `https://searchconsole.googleapis.com/webmasters/v3/sites/${encoded}/searchAnalytics/query`
   const res = await fetch(url, {
+    signal: AbortSignal.timeout(30_000),
     method: "POST",
     headers: {
       Authorization: `Bearer ${token}`,

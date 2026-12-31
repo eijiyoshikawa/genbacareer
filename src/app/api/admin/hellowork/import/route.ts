@@ -192,7 +192,7 @@ export async function POST(request: NextRequest) {
         {
           success: false,
           error:
-            "取得が上限で打ち切られ、全件を取得できていないため、closeOrphans は実行しませんでした。closeOrphans を OFF にしてやり直してください (DB は変更していません)",
+            "取得が上限で打ち切られたか、途中で API がデータを返さなくなり、全件を取得できていないため、closeOrphans は実行しませんでした。closeOrphans を OFF にしてやり直してください (DB は変更していません)",
         },
         { status: 400 }
       )

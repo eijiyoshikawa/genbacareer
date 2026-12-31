@@ -37,6 +37,7 @@ export async function verifyLiffAccessToken(token: string): Promise<LiffVerifyRe
   if (!token) return { ok: false, reason: "empty_token" }
   try {
     const res = await fetch(`${VERIFY_URL}?access_token=${encodeURIComponent(token)}`, {
+      signal: AbortSignal.timeout(8_000),
       method: "GET",
       cache: "no-store",
     })
@@ -62,6 +63,7 @@ export async function verifyLiffAccessToken(token: string): Promise<LiffVerifyRe
     // トークンさえあれば別人の lineUserId を騙って lead を紐付け・push 送信できてしまう
     // ため、v2/profile を叩いてトークンに実際に紐づく userId を確定させる。
     const profileRes = await fetch(PROFILE_URL, {
+      signal: AbortSignal.timeout(8_000),
       method: "GET",
       headers: { Authorization: `Bearer ${token}` },
       cache: "no-store",

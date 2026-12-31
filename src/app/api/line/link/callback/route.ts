@@ -56,6 +56,7 @@ export async function GET(request: NextRequest) {
   let tokenJson: { id_token?: string; access_token?: string }
   try {
     const tokenRes = await fetch("https://api.line.me/oauth2/v2.1/token", {
+      signal: AbortSignal.timeout(8_000),
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
@@ -78,6 +79,7 @@ export async function GET(request: NextRequest) {
   if (tokenJson.id_token) {
     try {
       const verifyRes = await fetch("https://api.line.me/oauth2/v2.1/verify", {
+        signal: AbortSignal.timeout(8_000),
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({ id_token: tokenJson.id_token, client_id: clientId }),
@@ -95,6 +97,7 @@ export async function GET(request: NextRequest) {
   if (!sub && tokenJson.access_token) {
     try {
       const profRes = await fetch("https://api.line.me/v2/profile", {
+        signal: AbortSignal.timeout(8_000),
         headers: { Authorization: `Bearer ${tokenJson.access_token}` },
       })
       if (profRes.ok) {

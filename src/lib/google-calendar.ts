@@ -63,6 +63,7 @@ export async function exchangeCodeForTokens(code: string): Promise<TokenResponse
     throw new Error("Google Calendar OAuth client is not configured")
   }
   const res = await fetch(TOKEN_URL, {
+    signal: AbortSignal.timeout(15_000),
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
@@ -90,6 +91,7 @@ async function refreshAccessToken(refreshToken: string): Promise<{
     throw new Error("Google Calendar OAuth client is not configured")
   }
   const res = await fetch(TOKEN_URL, {
+    signal: AbortSignal.timeout(15_000),
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
@@ -109,6 +111,7 @@ async function refreshAccessToken(refreshToken: string): Promise<{
 
 export async function fetchUserEmail(accessToken: string): Promise<string | null> {
   const res = await fetch(USERINFO_URL, {
+    signal: AbortSignal.timeout(15_000),
     headers: { Authorization: `Bearer ${accessToken}` },
   })
   if (!res.ok) return null
@@ -170,6 +173,7 @@ export async function createCalendarEvent(
   const { accessToken, calendarId } = await getValidAccessToken(companyId)
   const url = `${CAL_API_BASE}/calendars/${encodeURIComponent(calendarId)}/events?sendUpdates=all`
   const res = await fetch(url, {
+    signal: AbortSignal.timeout(15_000),
     method: "POST",
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -193,6 +197,7 @@ export async function updateCalendarEvent(
   const { accessToken, calendarId } = await getValidAccessToken(companyId)
   const url = `${CAL_API_BASE}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}?sendUpdates=all`
   const res = await fetch(url, {
+    signal: AbortSignal.timeout(15_000),
     method: "PATCH",
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -217,6 +222,7 @@ export async function deleteCalendarEvent(
   const { accessToken, calendarId } = await getValidAccessToken(companyId)
   const url = `${CAL_API_BASE}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}?sendUpdates=all`
   const res = await fetch(url, {
+    signal: AbortSignal.timeout(15_000),
     method: "DELETE",
     headers: { Authorization: `Bearer ${accessToken}` },
   })

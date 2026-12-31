@@ -27,6 +27,7 @@ import {
 } from "@/lib/crawler/hellowork"
 import { importHelloworkJobs } from "@/lib/crawler/import-batch"
 import {
+  isApiReturningNothing,
   isHelloworkQuietHour,
   planNextRotation,
   recordBatchResult,
@@ -111,12 +112,14 @@ export async function GET(request: Request) {
         startPage,
         pagesPerRun
       )
-      // 途中ページから 1 件も取れなかった場合、本当に末尾なのか API が
-      // 一時的にデータを返していないだけなのかを page 1 で確認する。
-      // page 1 まで空なら API 側の一時不調とみなし、進捗を進めない。
-      if (fetchResult.jobs.length === 0 && startPage > 1) {
-        const probe = await fetchKyujinByDataId(token, dataId, 1)
-        if (probe.length === 0) apiUnavailable = true
+      // 空ページに当たったとき、本当に末尾なのか API が一時的にデータを
+      // 返していないだけなのかを確認する。後者なら末尾扱いにしない。
+      if (fetchResult.exhausted) {
+        apiUnavailable = await isApiReturningNothing(prisma, {
+          dataId,
+          lastPage: fetchResult.lastPage,
+          fetchPage: (id, page) => fetchKyujinByDataId(token, id, page),
+        })
       }
     } finally {
       try {
@@ -130,7 +133,7 @@ export async function GET(request: Request) {
       }
     }
 
-    if (apiUnavailable) {
+    if (apiUnavailable && fetchResult.jobs.length === 0) {
       // exhausted を立てず lastRunAt だけ更新して次の dataId へ回す。
       // 進捗 (lastPage) は保持されるため、次の巡回で同じページから再開する。
       await recordRunWithoutProgress(prisma, dataId)
@@ -160,7 +163,8 @@ export async function GET(request: Request) {
     await recordBatchResult(prisma, {
       dataId,
       lastPage: Math.max(fetchResult.lastPage, startPage - 1),
-      exhausted: fetchResult.exhausted,
+      // 取得の途中で API が止まった場合は末尾ではない。次の巡回で続きから取る
+      exhausted: fetchResult.exhausted && !apiUnavailable,
       fetched: fetchResult.jobs.length,
     })
 
@@ -170,7 +174,7 @@ export async function GET(request: Request) {
       startPage,
       pagesPerRun,
       lastPage: fetchResult.lastPage,
-      exhausted: fetchResult.exhausted,
+      exhausted: fetchResult.exhausted && !apiUnavailable,
       fetched: fetchResult.jobs.length,
       created: stats.created,
       updated: stats.updated,
