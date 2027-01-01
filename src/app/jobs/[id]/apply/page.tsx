@@ -1,4 +1,5 @@
-import { prisma } from "@/lib/db"
+import { cache } from "react"
+import { prisma, withDbRetry } from "@/lib/db"
 import { isValidUuid } from "@/lib/uuid"
 import { notFound } from "next/navigation"
 import Link from "next/link"
@@ -12,15 +13,29 @@ type Props = {
   params: Promise<{ id: string }>
 }
 
+// メタデータと本体で同じ求人を別々に引き、1 表示で接続を 2 本使っていた (求人詳細と同じ)
+const loadApplyJob = cache((id: string) =>
+  withDbRetry(() =>
+    prisma.job.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        title: true,
+        category: true,
+        prefecture: true,
+        city: true,
+        status: true,
+        helloworkId: true,
+        company: { select: { name: true } },
+      },
+    })
+  )
+)
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params
   if (!isValidUuid(id)) return { title: "求人が見つかりません" }
-  const job = await prisma.job
-    .findUnique({
-      where: { id },
-      select: { title: true, status: true },
-    })
-    .catch(() => null)
+  const job = await loadApplyJob(id).catch(() => null)
   if (!job || job.status === "draft") return { title: "求人が見つかりません" }
   // 応募フォームは求人ごとに中身の薄いページになるため検索結果には出さない
   return { title: `${job.title} に応募`, robots: { index: false, follow: false } }
@@ -29,19 +44,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function ApplyPage({ params }: Props) {
   const { id } = await params
   if (!isValidUuid(id)) notFound()
-  const job = await prisma.job.findUnique({
-    where: { id },
-    select: {
-      id: true,
-      title: true,
-      category: true,
-      prefecture: true,
-      city: true,
-      status: true,
-      helloworkId: true,
-      company: { select: { name: true } },
-    },
-  })
+  const job = await loadApplyJob(id)
 
   // 下書きは求人詳細と同じく 404 (ID 直打ちで未公開求人の内容が見えてしまう)
   if (!job || job.status === "draft") notFound()

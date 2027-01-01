@@ -76,9 +76,10 @@ export default async function SalaryRangePage({ params }: Props) {
   // 一覧と件数は誰が見ても同じ結果なので短時間キャッシュする。以前はリクエストの
   // たびに全クエリを並列で発行しており、クローラーが LP を巡回すると接続を使い切っていた。
   // 失敗はキャッシュに載せず、その回だけ空表示にフォールバックする。
-  const loadListing = () =>
-    Promise.all([
-    prisma.job
+  // クエリは 1 本ずつ流す。並列だとミスの同時実行枠 (3) と掛け合わさって 1 インスタンスの
+  // 接続 (10 本) をほぼ使い切り、求人詳細や応募ページが巻き添えで 500 になっていた。
+  const loadListing = async () => {
+    const rows = await prisma.job
       .findMany({
         where,
         orderBy: buildPublicJobOrderBy("recommended"),
@@ -97,9 +98,13 @@ export default async function SalaryRangePage({ params }: Props) {
           tags: true,
           company: { select: { name: true, logoUrl: true, gbizData: true } },
         },
-      }),
-    prisma.job.count({ where }),
-    ])
+      })
+    const count = await prisma.job.count({ where })
+    return [rows, count] as [
+      typeof rows,
+      typeof count,
+    ]
+  }
   const [jobs, total] = await cachedQuery(
     ["lp-salary", range, String(limit)],
     300,

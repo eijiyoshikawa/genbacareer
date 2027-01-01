@@ -82,6 +82,9 @@ export async function withDbRetry<T>(
     try {
       return await fn()
     } catch (error) {
+      // 接続枯渇なら記録し、再試行もしない (EMAXCONN は PrismaClientInitializationError
+      // としても届くため、瞬断と区別しないと枯渇中に接続要求を倍に増やしてしまう)
+      if (noteDbError(error)) throw error
       if (attempt >= retries || !isTransientDbError(error)) throw error
       await new Promise((resolve) => setTimeout(resolve, delayMs * (attempt + 1)))
     }
@@ -92,9 +95,11 @@ export async function withDbRetry<T>(
  * 接続枯渇 (プール待ちのタイムアウト) を表すエラーかどうか。
  *  - P2024: Prisma 側のプール待ちが pool_timeout を超えた
  *  - ECHECKOUTTIMEOUT / ECHECKOUTRETRIES: Supabase pooler 側で接続を払い出せなかった
+ *  - EMAXCONN: pooler へのクライアント接続数そのものが上限に達した (2027-01-01 の障害の
+ *    主なエラー。判定に含まれておらず、枯渇中も閲覧ログ等の不要なアクセスが止まらなかった)
  */
 const POOL_EXHAUSTION_PATTERN =
-  /P2024|ECHECKOUTTIMEOUT|ECHECKOUTRETRIES|Timed out fetching a new connection/i
+  /P2024|EMAXCONN|max client connections reached|ECHECKOUTTIMEOUT|ECHECKOUTRETRIES|Timed out fetching a new connection/i
 
 export function isPoolExhaustionError(error: unknown): boolean {
   if (!error) return false

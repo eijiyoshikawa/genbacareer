@@ -2,14 +2,14 @@ import { cache } from "react"
 import { notFound } from "next/navigation"
 import Link from "next/link"
 import { buildPublicJobOrderBy } from "@/lib/job-sort"
-import { prisma, withDbRetry, isDbUnderPressure } from "@/lib/db"
+import { prisma, withDbRetry } from "@/lib/db"
 import { publishedArticleFilter } from "@/lib/articles"
 import { ChevronRight } from "lucide-react"
 import { Buildings, Clock, ArrowLeft, ArrowRight, Tag } from "@phosphor-icons/react/dist/ssr"
 import { getAuthorByName } from "@/lib/authors"
 import { estimateReadingMinutes } from "@/lib/reading-time"
 import type { Metadata } from "next"
-import { trackEvent } from "@/lib/track"
+import { ArticleViewBeacon } from "@/components/journal/article-view-beacon"
 import { ShareButtons } from "@/components/journal/share-buttons"
 import { JobCard } from "@/components/jobs/job-card"
 import { CONSTRUCTION_CATEGORY_VALUES } from "@/lib/categories"
@@ -24,6 +24,13 @@ const SITE_URL = process.env.NEXT_PUBLIC_BASE_URL ?? "https://www.genbacareer.jp
 
 // 記事詳細は 1 時間単位の ISR で十分（更新頻度低）。
 export const revalidate = 3600
+
+// 動的セグメントは generateStaticParams が無いと revalidate を書いても ISR にならず、
+// 毎回描画される。記事を 1 回開くたびに 5〜7 本のクエリが走り、クローラーの巡回が
+// 接続枯渇の一因になっていた。空配列を返すと「初回アクセス時に生成して以後は使い回す」になる。
+export function generateStaticParams(): { slug: string }[] {
+  return []
+}
 
 type Props = {
   params: Promise<{ slug: string }>
@@ -93,26 +100,8 @@ export default async function ArticlePage({ params }: Props) {
 
   if (!article) notFound()
 
-  // Increment view count (non-blocking)
-  // 生 SQL で加算する: prisma.article.update だと @updatedAt も更新され、閲覧のたびに
-  // 記事の「更新日」表示・構造化データの dateModified・サイトマップの lastmod が動いていた。
-  // 接続が逼迫している間は加算しない (無くても表示できる書き込みが接続待ちの列を
-  // 埋めて、復旧を遅らせるため)。
-  if (!isDbUnderPressure()) {
-    prisma.$executeRaw`UPDATE articles SET view_count = view_count + 1 WHERE id = ${article.id}::uuid`
-      .catch(() => {})
-  }
-
-  // 13.4 trackEvent("view_article")
-  void trackEvent({
-    name: "view_article",
-    payload: {
-      articleId: article.id,
-      slug: article.slug,
-      category: article.category,
-      subcategory: article.subcategory,
-    },
-  })
+  // 閲覧数・view_article の記録は <ArticleViewBeacon /> (POST /api/journal/[slug]/view) で行う。
+  // ISR ではこの関数は再生成のときしか走らないため、ここで数えると閲覧数にならない。
 
   // 関連求人 CTA: subcategory が CATEGORIES.value に該当すればその category の active 求人 3 件
   // 建設 9 カテゴリのみ (other は対象外)
@@ -225,6 +214,7 @@ export default async function ArticlePage({ params }: Props) {
 
   return (
     <div className="bg-white">
+      <ArticleViewBeacon slug={article.slug} />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: toJsonLdScript(articleJsonLd) }}

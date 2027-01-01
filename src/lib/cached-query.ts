@@ -1,5 +1,6 @@
 import { unstable_cache } from "next/cache"
 import { after } from "next/server"
+import { noteDbError } from "@/lib/db"
 
 /**
  * 重い読み取りクエリの結果を Next.js の Data Cache に短時間だけ載せるヘルパー。
@@ -87,6 +88,10 @@ async function withMissLimit<T>(fn: () => Promise<T>): Promise<T> {
   }
   try {
     return await withDeadline(fn())
+  } catch (error) {
+    // 一覧系のクエリが枯渇で失敗したことも記録し、不要な DB アクセスを止める
+    noteDbError(error)
+    throw error
   } finally {
     const next = waiters.shift()
     // 枠を次の待機者へそのまま渡す (running は減らさない)

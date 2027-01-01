@@ -9,6 +9,7 @@ import {
   isPoolExhaustionError,
   markDbPressure,
   noteDbError,
+  withDbRetry,
 } from "@/lib/db"
 
 describe("isPoolExhaustionError", () => {
@@ -27,6 +28,14 @@ describe("isPoolExhaustionError", () => {
     expect(
       isPoolExhaustionError(
         new Error("FATAL: (ECHECKOUTRETRIES) failed to check out a connection after multiple retries")
+      )
+    ).toBe(true)
+  })
+
+  it("detects the pooler client connection limit (EMAXCONN)", () => {
+    expect(
+      isPoolExhaustionError(
+        new Error("Error querying the database: FATAL: (EMAXCONN) max client connections reached, limit: 400")
       )
     ).toBe(true)
   })
@@ -51,5 +60,23 @@ describe("db pressure window", () => {
     expect(noteDbError(new Error("permission denied"))).toBe(false)
     expect(noteDbError({ code: "P2024" })).toBe(true)
     expect(isDbUnderPressure()).toBe(true)
+  })
+})
+
+describe("withDbRetry", () => {
+  const initError = (message: string) =>
+    Object.assign(new Error(message), { name: "PrismaClientInitializationError" })
+
+  it("does not retry while connections are exhausted, and records the pressure", async () => {
+    const fn = vi.fn().mockRejectedValue(initError("FATAL: (EMAXCONN) max client connections reached, limit: 400"))
+    await expect(withDbRetry(fn, { delayMs: 0 })).rejects.toThrow("EMAXCONN")
+    expect(fn).toHaveBeenCalledTimes(1)
+    expect(isDbUnderPressure()).toBe(true)
+  })
+
+  it("still retries a momentary connection failure once", async () => {
+    const fn = vi.fn().mockRejectedValueOnce(initError("Can't reach database server")).mockResolvedValue("ok")
+    await expect(withDbRetry(fn, { delayMs: 0 })).resolves.toBe("ok")
+    expect(fn).toHaveBeenCalledTimes(2)
   })
 })

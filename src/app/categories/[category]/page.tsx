@@ -67,9 +67,10 @@ export default async function CategoryPage({ params }: Props) {
   // 一覧と件数は誰が見ても同じ結果なので短時間キャッシュする。以前はリクエストの
   // たびに全クエリを並列で発行しており、クローラーが LP を巡回すると接続を使い切っていた。
   // 失敗はキャッシュに載せず、その回だけ空表示にフォールバックする。
-  const loadListing = () =>
-    Promise.all([
-    prisma.job
+  // クエリは 1 本ずつ流す。並列だとミスの同時実行枠 (3) と掛け合わさって 1 インスタンスの
+  // 接続 (10 本) をほぼ使い切り、求人詳細や応募ページが巻き添えで 500 になっていた。
+  const loadListing = async () => {
+    const rows = await prisma.job
       .findMany({
         where: { status: "active", category },
         select: {
@@ -88,16 +89,21 @@ export default async function CategoryPage({ params }: Props) {
         },
         orderBy: { publishedAt: "desc" },
         take: limit,
-      }),
-    prisma.job
+      })
+    const byPrefecture = await prisma.job
       .groupBy({
         by: ["prefecture"],
         where: { status: "active", category },
         _count: { _all: true },
-      }),
-    prisma.job
-      .count({ where: { status: "active", category } }),
-    ])
+      })
+    const count = await prisma.job
+      .count({ where: { status: "active", category } })
+    return [rows, byPrefecture, count] as [
+      typeof rows,
+      typeof byPrefecture,
+      typeof count,
+    ]
+  }
   const [jobs, prefectureCounts, totalCount] = await cachedQuery(
     ["lp-category", category, String(limit)],
     300,

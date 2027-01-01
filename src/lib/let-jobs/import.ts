@@ -12,6 +12,7 @@
  */
 
 import type { PrismaClient } from "@prisma/client"
+import { z } from "zod"
 import { computeDisplayPriority } from "@/lib/job-display-priority"
 import { computeRankScore } from "@/lib/ranking"
 import { planTier } from "@/lib/plans"
@@ -24,6 +25,7 @@ import {
   LET_ALLOWED_CATEGORIES,
   letJobSchema,
   letJobsResponseSchema,
+  letJobUuid,
   mapLetJob,
   type LetJobSkipReason,
   type MappedLetJob,
@@ -73,8 +75,14 @@ export type ParsedLetJobs = {
   fetched: number
   /** 形が読めなかった件数 */
   invalid: number
+  /** 形は読めなかったが、人事システムの一覧には載っている求人の ID (掲載終了にしない) */
+  invalidIds: string[]
+  /** ID すら読めない求人の件数 (どの求人か分からないので、この回は何も閉じない) */
+  unidentified: number
   skipped: Record<LetJobSkipReason, number>
 }
+
+const letJobIdSchema = z.object({ id: z.string().uuid() })
 
 /** 人事システムの応答 (JSON) を検証して写す。応答全体の形がおかしければ例外にする */
 export function parseLetJobsResponse(body: unknown): ParsedLetJobs {
@@ -84,12 +92,17 @@ export function parseLetJobsResponse(body: unknown): ParsedLetJobs {
     jobs: [],
     fetched: envelope.data.jobs.length,
     invalid: 0,
+    invalidIds: [],
+    unidentified: 0,
     skipped: { no_title: 0, no_prefecture: 0, not_construction: 0 },
   }
   for (const raw of envelope.data.jobs) {
     const parsed = letJobSchema.safeParse(raw)
     if (!parsed.success) {
       out.invalid++
+      const withId = letJobIdSchema.safeParse(raw)
+      if (withId.success) out.invalidIds.push(letJobUuid(withId.data.id))
+      else out.unidentified++
       continue
     }
     const mapped = mapLetJob(parsed.data)
@@ -265,9 +278,14 @@ export async function importLetJobs(
     }
   }
   let closed = 0
-  if (plan.close.length > 0) {
+  // 1 件の項目の形が崩れただけで、人事システムでは公開中の求人を掲載終了にしていた。
+  // 読めなかった求人は「一覧から消えた」とはみなさない。
+  const unreadable = new Set(parsed.invalidIds)
+  const closeIds =
+    parsed.unidentified > 0 ? [] : plan.close.filter((id) => !unreadable.has(id))
+  if (closeIds.length > 0) {
     const r = await prisma.job.updateMany({
-      where: { id: { in: plan.close }, companyId: LET_AGENCY_COMPANY_ID, status: "active" },
+      where: { id: { in: closeIds }, companyId: LET_AGENCY_COMPANY_ID, status: "active" },
       data: { status: "closed" },
     })
     closed = r.count

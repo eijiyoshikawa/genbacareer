@@ -358,6 +358,23 @@ describe("紹介求人: 取り込みの実行", () => {
     expect(calls.updateMany[0]).toMatchObject({ where: { id: { in: ["gone"] }, companyId: LET_AGENCY_COMPANY_ID, status: "active" }, data: { status: "closed" } })
   })
 
+  it("一覧に載っているが項目の形が崩れた求人は掲載を続け、本当に消えた求人だけ閉じる", async () => {
+    const brokenId = "22222222-2222-4222-8222-222222222222"
+    const row = (id: string) => ({ id, status: "active", displayPriority: 0, publishedAt: now, rawData: null })
+    const rows = [row(letJobUuid(brokenId)), row("gone")]
+    const broken = { ...raw({ id: brokenId }), salaryMinMan: "30万" }
+
+    const a = fakePrisma(rows)
+    const stats = await importLetJobs(a.prisma, { fetchImpl: respond({ ok: true, jobs: [raw(), broken] }), env, now })
+    expect(stats).toMatchObject({ invalid: 1, closed: 1 })
+    expect(a.calls.updateMany[0]).toMatchObject({ where: { id: { in: ["gone"] } } })
+
+    // ID も読めない求人が混じる回は、どの求人か分からないので何も閉じない
+    const b = fakePrisma(rows)
+    await importLetJobs(b.prisma, { fetchImpl: respond({ ok: true, jobs: [raw(), { title: "x" }] }), env, now })
+    expect(b.calls.updateMany).toHaveLength(0)
+  })
+
   it("取得に失敗したとき・応答の形がおかしいときは、何も書き換えずにエラーにする (掲載中の求人を閉じない)", async () => {
     for (const fetchImpl of [respond({ ok: false, error: "unauthorized" }, 401), respond({ ok: false }, 200), respond("<html>", 200)]) {
       const { prisma, calls } = fakePrisma([{ id: "live", status: "active", displayPriority: 0, publishedAt: now, rawData: null }])
